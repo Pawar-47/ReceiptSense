@@ -2,9 +2,4 @@
 <resources>
     <color name="brand_primary">#FF0F766E</color>
     <color name="brand_surface">#FFF7F9F9</color>
-    <!--
-      The launcher background is graphite: the silver receipt and the emerald shield on top
-      carry the identity, so the plate behind them stays quiet.
-    -->
-    <color name="ic_launcher_background">#FF1B2026</color>
 </resources>

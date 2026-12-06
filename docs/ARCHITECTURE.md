@@ -152,8 +152,12 @@ com.receiptsense
   shield and four white metric tiles, and each attention card holds a row per product with its
   own Return and Warranty cells. `accentSurface` is one token, so the field is the same in light
   and dark and never a saturated block.
-- **The launcher icon is a receipt with a shield and a check.** Silver on graphite, with a
-  teal shield over the receipt's lower half and a themed (monochrome) variant for Android 13.
+- **The launcher icon is an OEM receipt.** A crisp white receipt with a royal blue outline and
+  five scalloped edges on a cool off-white field, a cyan scan line across its middle and an
+  emerald warranty shield with a check on its bottom-right — all inside the 66dp safe zone, so a
+  circular, squircle or teardrop mask never clips the shield. It has a themed (monochrome)
+  variant for Android 13, and `ui/icons/OemReceiptIcon.kt` draws the same mark in Compose for
+  the onboarding header and for a bitmap.
 - **Reminders are reconciled, never trusted.** Every sync deletes a deadline's reminders and
   rebuilds them from settings, then re-arms the alarms. That is what makes reboots, app
   updates, timezone changes and permission changes recoverable.

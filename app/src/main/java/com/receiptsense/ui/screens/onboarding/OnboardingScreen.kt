@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -55,6 +56,7 @@ import com.receiptsense.R
 import com.receiptsense.ui.components.OemIconBadge
 import com.receiptsense.ui.components.PrimaryButton
 import com.receiptsense.ui.icons.AppIcons
+import com.receiptsense.ui.icons.OemReceiptIcon
 import com.receiptsense.ui.theme.Dimens
 import com.receiptsense.ui.theme.LocalDarkTheme
 import com.receiptsense.ui.theme.extended
@@ -115,12 +117,14 @@ fun OnboardingScreen(
             shadowElevation = if (isDark) 0.dp else 2.dp,
             modifier = Modifier.size(width = 196.dp, height = 148.dp),
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_vault_shield_1796579267878),
-                contentDescription = "ReceiptSense offline vault shield",
-                contentScale = ContentScale.Crop,
+            // The launcher mark itself, so onboarding opens on the same receipt, scan line and
+            // warranty shield the launcher and the home screen carry.
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize(),
-            )
+            ) {
+                OemReceiptIcon(iconSize = 124.dp)
+            }
         }
 
         Spacer(Modifier.height(Dimens.gutterXl))

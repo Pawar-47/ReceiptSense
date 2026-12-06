@@ -1,41 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  ReceiptSense's icon: a silver receipt with an emerald shield and a check cut into its
-  lower half. Drawn inside the 66dp adaptive-icon safe zone, with a darker plate behind
-  the receipt for depth.
+  OEM receipt mark. Every element stays inside the 66dp safe zone of the 108dp canvas (x and y
+  from 21 to 87), so a circular, squircle or teardrop launcher mask never clips the shield: a
+  crisp white receipt with a royal blue outline and five scalloped top and bottom edges, a cyan
+  scan line across its middle, and an emerald warranty shield with a white check on its
+  bottom-right corner.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- The plate behind the receipt: depth without a drop shadow. -->
-    <path
-        android:fillColor="#2EFFFFFF"
-        android:pathData="M44.6,27.6h22a5,5 0,0 1,5 5v46a5,5 0 0 1,-5 5h-22a5,5 0 0 1,-5 -5v-46a5,5 0 0 1,5 -5z" />
+    <!-- The slip's shadow, one step below it, for depth on the pale field. -->
+    <group android:translateY="1.8">
+        <path
+            android:fillColor="#140F172A"
+            android:pathData="M34,27C36.6,23.1 39.4,23.1 42,27C44.6,23.1 47.4,23.1 50,27C52.6,23.1 55.4,23.1 58,27C60.6,23.1 63.4,23.1 66,27C68.6,23.1 71.4,23.1 74,27L74,81C71.4,84.9 68.6,84.9 66,81C63.4,84.9 60.6,84.9 58,81C55.4,84.9 52.6,84.9 50,81C47.4,84.9 44.6,84.9 42,81C39.4,84.9 36.6,84.9 34,81Z" />
+    </group>
 
-    <!-- The receipt itself. -->
+    <!-- The receipt slip: crisp white inside, a bold royal blue outline, five scallops an edge. -->
     <path
-        android:fillColor="#FFF4F6F7"
-        android:pathData="M43,26h22a5,5 0 0 1,5 5v46a5,5 0 0 1,-5 5h-22a5,5 0 0 1,-5 -5v-46a5,5 0 0 1,5 -5z" />
-
-    <!-- Printed lines, above the shield only. -->
-    <path
-        android:fillColor="#FF3A4147"
-        android:pathData="M44,33h20v3h-20zM44,39h20v3h-20z" />
-
-    <!-- The shield: protection stamped over the receipt. -->
-    <path
-        android:fillColor="#FF11897A"
-        android:pathData="M54,45l14,5.5v10.5c0,9 -6.5,15.5 -14,18.5c-7.5,-3 -14,-9.5 -14,-18.5v-10.5z" />
-
-    <!-- The check: the purchase is covered. -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
+        android:fillColor="#FFFFFFFF"
+        android:strokeColor="#FF0B57D0"
+        android:strokeWidth="2.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="3"
-        android:pathData="M48.2,61.2l4,4.2l8,-9" />
+        android:pathData="M34,27C36.6,23.1 39.4,23.1 42,27C44.6,23.1 47.4,23.1 50,27C52.6,23.1 55.4,23.1 58,27C60.6,23.1 63.4,23.1 66,27C68.6,23.1 71.4,23.1 74,27L74,81C71.4,84.9 68.6,84.9 66,81C63.4,84.9 60.6,84.9 58,81C55.4,84.9 52.6,84.9 50,81C47.4,84.9 44.6,84.9 42,81C39.4,84.9 36.6,84.9 34,81Z" />
+
+    <!-- The itemised lines, royal blue, clear of the scan line and the shield. -->
+    <path
+        android:fillColor="#FF0B57D0"
+        android:pathData="M41.3,32.6H64.7A1.3,1.3 0,0 1,66 33.9A1.3,1.3 0,0 1,64.7 35.2H41.3A1.3,1.3 0,0 1,40 33.9A1.3,1.3 0,0 1,41.3 32.6ZM41.3,38.2H58.7A1.3,1.3 0,0 1,60 39.5A1.3,1.3 0,0 1,58.7 40.8H41.3A1.3,1.3 0,0 1,40 39.5A1.3,1.3 0,0 1,41.3 38.2ZM41.3,43.8H62.7A1.3,1.3 0,0 1,64 45.1A1.3,1.3 0,0 1,62.7 46.4H41.3A1.3,1.3 0,0 1,40 45.1A1.3,1.3 0,0 1,41.3 43.8ZM41.3,63.4H54.7A1.3,1.3 0,0 1,56 64.7A1.3,1.3 0,0 1,54.7 66H41.3A1.3,1.3 0,0 1,40 64.7A1.3,1.3 0,0 1,41.3 63.4ZM41.3,69H50.7A1.3,1.3 0,0 1,52 70.3A1.3,1.3 0,0 1,50.7 71.6H41.3A1.3,1.3 0,0 1,40 70.3A1.3,1.3 0,0 1,41.3,69Z" />
+
+    <!-- The scanner beam: a soft cyan glow under a bright core, across the middle. -->
+    <path
+        android:fillColor="#5200B8FF"
+        android:pathData="M31.5,49H76.5A5.5,5.5 0,0 1,76.5 60H31.5A5.5,5.5 0,0 1,31.5 49Z" />
+    <path
+        android:fillColor="#FF38E8FF"
+        android:pathData="M28.1,53H79.9A1.1,1.1 0,0 1,79.9 55.2H28.1A1.1,1.1 0,0 1,28.1 53Z" />
+
+    <!-- The warranty badge: a white halo, an emerald gradient shield, a white check. -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="4.2"
+        android:strokeLineJoin="round"
+        android:pathData="M56.5,61.5H79.5V70.1C79.5,77.7 74.3,83 68,85.5C61.7,83 56.5,77.7 56.5,70.1Z" />
+    <path
+        android:pathData="M56.5,61.5H79.5V70.1C79.5,77.7 74.3,83 68,85.5C61.7,83 56.5,77.7 56.5,70.1Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="56.5"
+                android:startY="61.5"
+                android:endX="79.5"
+                android:endY="85.5"
+                android:startColor="#FF16A34A"
+                android:endColor="#FF10B981" />
+        </aapt:attr>
+    </path>
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M62.4,71.6L66.2,75.4L73.6,66.6" />
 </vector>

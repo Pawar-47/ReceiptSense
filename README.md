@@ -34,6 +34,15 @@ kotlinx.serialization · Coil. Versions are pinned in `gradle/libs.versions.toml
 | CSV export, claim-ready PDF report per purchase | Complete |
 | Full-screen document viewer (a receipt page opens over the app, pinch to zoom) | Complete |
 
+## Icon
+
+The launcher mark is an OEM receipt: `ic_launcher_foreground.xml` draws a white slip with a
+royal blue outline and five scalloped edges, a cyan scan line across its middle and an emerald
+warranty shield with a check, all inside the 66dp safe zone of the 108dp canvas; the field is
+`ic_launcher_background_gradient.xml`, and `ic_launcher_monochrome.xml` is the Android 13 themed
+variant. `ui/icons/OemReceiptIcon.kt` draws the same mark in Compose — for the onboarding header
+— and exports it as a bitmap with `oemReceiptIconBitmap`.
+
 ## Building
 
 Everything builds on GitHub Actions: every push and pull request runs **Debug build and
