@@ -268,9 +268,14 @@ class ExportManager @Inject constructor(
             bodyPaint,
         )
 
-        document.finishPage(page)
-        document.writeTo(output)
-        document.close()
+        // The document is a native resource: it is closed even when writing the page fails,
+        // so a failed export never holds a file handle until the process dies.
+        try {
+            document.finishPage(page)
+            document.writeTo(output)
+        } finally {
+            document.close()
+        }
     }
 
     private fun escape(value: String): String {

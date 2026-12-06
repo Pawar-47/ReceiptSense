@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -11,7 +12,9 @@ import com.receiptsense.domain.model.AppSettings
 import com.receiptsense.domain.model.ThemeMode
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -24,7 +27,13 @@ class SettingsRepository @Inject constructor(
     private val dataStore: DataStore<Preferences>,
 ) {
 
-    val settings: Flow<AppSettings> = dataStore.data.map { it.toSettings() }
+    val settings: Flow<AppSettings> = dataStore.data
+        .catch { error ->
+            // A settings file the device could not read is never worth a crash: the defaults
+            // are shown instead, and the next write replaces the damaged file.
+            if (error is IOException) emit(emptyPreferences()) else throw error
+        }
+        .map { it.toSettings() }
 
     suspend fun current(): AppSettings = settings.first()
 
@@ -42,7 +51,10 @@ class SettingsRepository @Inject constructor(
             prefs[Keys.NOTIFICATIONS] = next.notificationsEnabled
             prefs[Keys.PRO_ENTITLED] = next.proEntitled
             prefs[Keys.OCR_USES] = next.ocrUsesLifetime
-            next.lastBackupAtEpochMilli?.let { prefs[Keys.LAST_BACKUP] = it }
+            val lastBackup = next.lastBackupAtEpochMilli
+            if (lastBackup != null) prefs[Keys.LAST_BACKUP] = lastBackup else {
+                prefs.remove(Keys.LAST_BACKUP)
+            }
         }
     }
 
@@ -61,13 +73,22 @@ class SettingsRepository @Inject constructor(
         themeMode = runCatching { ThemeMode.valueOf(this[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name) }
             .getOrDefault(ThemeMode.SYSTEM),
         appLockEnabled = this[Keys.APP_LOCK] ?: false,
-        defaultCurrency = this[Keys.CURRENCY] ?: "USD",
+        // A restored or damaged value must never crash a currency lookup or point a reminder
+        // at a time of day and a day offset that do not exist.
+        defaultCurrency = (this[Keys.CURRENCY] ?: "USD")
+            .trim()
+            .uppercase()
+            .takeIf { it.length == 3 && it.all { character -> character.isLetter() } }
+            ?: "USD",
         reminderOffsets = (this[Keys.REMINDER_OFFSETS] ?: "7,3,1,0")
             .split(",")
             .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 0..365 }
+            .distinct()
+            .sortedDescending()
             .ifEmpty { listOf(7, 3, 1, 0) },
-        reminderHour = this[Keys.REMINDER_HOUR] ?: 9,
-        reminderMinute = this[Keys.REMINDER_MINUTE] ?: 0,
+        reminderHour = (this[Keys.REMINDER_HOUR] ?: 9).coerceIn(0, 23),
+        reminderMinute = (this[Keys.REMINDER_MINUTE] ?: 0).coerceIn(0, 59),
         notificationsEnabled = this[Keys.NOTIFICATIONS] ?: true,
         proEntitled = this[Keys.PRO_ENTITLED] ?: false,
         ocrUsesLifetime = this[Keys.OCR_USES] ?: 0,

@@ -93,6 +93,9 @@ class BackupManager @Inject constructor(
         private const val MANIFEST = "backup.json"
         private const val FILES_PREFIX = "files/"
         private const val MAX_ENTRY_BYTES = 512L * 1024 * 1024
+
+        /** The manifest is metadata, not pictures: a huge one is damaged or hostile. */
+        private const val MAX_MANIFEST_BYTES = 8L * 1024 * 1024
     }
 
     private val json = Json {
@@ -166,6 +169,7 @@ class BackupManager @Inject constructor(
                 ZipInputStream(BufferedInputStream(input)).use { zip ->
                     var entry: ZipEntry? = zip.nextEntry
                     var total = 0L
+                    var manifestBytes = 0L
                     val buffer = ByteArray(16 * 1024)
                     while (entry != null) {
                         val name = entry.name
@@ -175,7 +179,8 @@ class BackupManager @Inject constructor(
                                 var read: Int
                                 while (zip.read(buffer).also { read = it } != -1) {
                                     total += read
-                                    if (total > MAX_ENTRY_BYTES) {
+                                    manifestBytes += read
+                                    if (total > MAX_ENTRY_BYTES || manifestBytes > MAX_MANIFEST_BYTES) {
                                         return@withContext BackupResult.Failure(
                                             "That backup is larger than this app can safely restore.",
                                         )
@@ -235,6 +240,7 @@ class BackupManager @Inject constructor(
             // Files first, so no restored record ever points at a missing document.
             val root = context.filesDir.canonicalFile
             var files = 0
+            val restoredPaths = HashSet<String>()
             if (stagedFiles > 0) {
                 stagingRoot.walkTopDown().filter { it.isFile }.forEach { staged ->
                     val relative = staged.relativeTo(stagingRoot).path
@@ -245,6 +251,7 @@ class BackupManager @Inject constructor(
                             target.outputStream().use { dst -> src.copyTo(dst) }
                         }
                         files += 1
+                        restoredPaths += relative
                     }
                 }
             }
@@ -253,8 +260,14 @@ class BackupManager @Inject constructor(
                 categoryDao.insertAll(archive.categories.filterNot { it.isDefault })
                 purchaseDao.upsertAll(archive.purchases)
                 purchaseDao.upsertAllItems(archive.items)
-                purchaseDao.upsertAllDocuments(archive.documents)
-                purchaseDao.upsertAllAttachments(archive.attachments)
+                // A record only comes back with its file, so no purchase points at a page
+                // that is not on the device.
+                purchaseDao.upsertAllDocuments(
+                    archive.documents.filter { filePresent(it.storagePath, restoredPaths, root) },
+                )
+                purchaseDao.upsertAllAttachments(
+                    archive.attachments.filter { filePresent(it.storagePath, restoredPaths, root) },
+                )
                 deadlineDao.upsertAll(archive.deadlines)
                 protectionDao.upsertAllWarranties(archive.warranties)
                 protectionDao.upsertAllClaims(archive.claims)
@@ -286,4 +299,8 @@ class BackupManager @Inject constructor(
             stagingDir.deleteRecursively()
         }
     }
+
+    /** True when a record's file came back with the backup, or is already on the device. */
+    private fun filePresent(storagePath: String, restored: Set<String>, root: File): Boolean =
+        storagePath.isNotBlank() && (storagePath in restored || File(root, storagePath).isFile)
 }

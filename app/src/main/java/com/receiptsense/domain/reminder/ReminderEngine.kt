@@ -87,6 +87,8 @@ class ReminderEngine @Inject constructor(
     suspend fun snooze(deadlineId: Long, days: Long) {
         val deadline = deadlineDao.getById(deadlineId) ?: return
         val settings = settingsRepository.current()
+        // Reminders are off: an alarm would fire only to be dropped, so none is placed.
+        if (!settings.notificationsEnabled) return
         val now = Instant.now(clock)
         val at = java.time.LocalDate.now(clock)
             .plusDays(days)
@@ -157,7 +159,4 @@ class ReminderEngine @Inject constructor(
             else -> "$purchaseTitle — $days"
         }
     }
-
-    fun nextReminderLabel(deadline: DeadlineEntity): String =
-        ReminderPolicy.defaultOffsets.firstOrNull()?.let { "$it days before" } ?: "Custom"
 }

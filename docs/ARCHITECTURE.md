@@ -162,6 +162,22 @@ com.receiptsense
   rebuilds them from settings, then re-arms the alarms. That is what makes reboots, app
   updates, timezone changes and permission changes recoverable.
 - **Restore rebuilds alarms.** Backups deliberately do not contain reminder rows.
+- **A damaged settings file is not a crash.** A settings read that fails falls back to the
+  defaults, and every value read is brought back into range: the currency must be three letters,
+  a reminder offset is a day between 0 and 365, and the hour and minute are a real time of day.
+  So a restored or corrupted value can never crash a lookup or point a reminder at a time that
+  does not exist.
+- **Restore never brings back a record without its file.** A document or attachment row is only
+  restored when its file came back with the backup or is already on the device, so a purchase
+  never shows a page that is not there.
+- **A restore is sized.** The manifest is capped on its own, well below the picture budget, so a
+  damaged or hostile file is refused instead of being read into memory.
+- **A half-written copy is not a receipt.** If copying a scan into private storage fails, the
+  partial file is removed, so nothing can point at it.
+- **A scan is read from the copy that is kept.** OCR runs on the private copy, never on the
+  picker's temporary file, so an expired grant cannot blank a page; and a page already saved —
+  by file hash as well as by shop, day, amount and reference — offers the saved purchase instead
+  of a second copy.
 
 ## Building
 

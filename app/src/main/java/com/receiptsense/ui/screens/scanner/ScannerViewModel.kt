@@ -122,9 +122,13 @@ class ScannerViewModel @Inject constructor(
             }
 
             // Every page matters: on an itemised receipt the total is often on the last page.
+            // The copies are read, not the picker's temporary files, so what is read is
+            // exactly what is kept — a gallery grant that has expired cannot blank a page.
             val text = buildString {
-                uris.take(MAX_OCR_PAGES).forEach { uri ->
-                    val page = ocrEngine.recognizeOrEmpty(uri)
+                stored.take(MAX_OCR_PAGES).forEach { file ->
+                    val page = ocrEngine.recognizeOrEmpty(
+                        Uri.fromFile(fileStore.fileFor(file.relativePath)),
+                    )
                     if (page.isNotBlank()) {
                         if (isNotEmpty()) append('\n')
                         append(page)
@@ -161,7 +165,16 @@ class ScannerViewModel @Inject constructor(
                 }
             }
             if (duplicate != null) {
-                scanSession.update { it.copy(duplicateOfTitle = "Purchase #${duplicate.purchaseId}") }
+                // The same page already lives on a purchase: offer that one instead of a second
+                // copy, exactly as a receipt read twice does.
+                val saved = "Purchase #${duplicate.purchaseId}"
+                scanSession.update { it.copy(duplicateOfTitle = saved) }
+                _state.value = UiState(
+                    message = "This page is already saved as \"$saved\".",
+                    duplicateOfId = duplicate.purchaseId,
+                    duplicateTitle = saved,
+                )
+                return@launch
             }
             _state.value = UiState(ready = true)
         }

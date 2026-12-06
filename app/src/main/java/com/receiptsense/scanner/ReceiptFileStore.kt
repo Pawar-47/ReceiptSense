@@ -47,9 +47,15 @@ class ReceiptFileStore @Inject constructor(
             val directory = File(context.filesDir, DIRECTORY).apply { mkdirs() }
             val name = "receipt-${UUID.randomUUID()}-$pageIndex.$extension"
             val target = File(directory, name)
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
-            } ?: return@runCatching null
+            try {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                } ?: return@runCatching null
+            } catch (error: Exception) {
+                // A half-written copy is not a receipt: remove it, so no record can point at it.
+                target.delete()
+                throw error
+            }
 
             StoredFile(
                 relativePath = "$DIRECTORY/$name",
