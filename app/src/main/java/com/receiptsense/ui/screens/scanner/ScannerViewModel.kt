@@ -125,10 +125,16 @@ class ScannerViewModel @Inject constructor(
             // The copies are read, not the picker's temporary files, so what is read is
             // exactly what is kept — a gallery grant that has expired cannot blank a page.
             val text = buildString {
-                stored.take(MAX_OCR_PAGES).forEach { file ->
-                    val page = ocrEngine.recognizeOrEmpty(
-                        Uri.fromFile(fileStore.fileFor(file.relativePath)),
-                    )
+                uris.take(MAX_OCR_PAGES).forEachIndexed { index, uri ->
+                    // The picker's own file is read first, and the copy that is kept is read
+                    // when that grant has expired, so a page is never silently lost.
+                    val page = ocrEngine.recognizeOrEmpty(uri).ifBlank {
+                        stored.getOrNull(index)?.let { file ->
+                            ocrEngine.recognizeOrEmpty(
+                                Uri.fromFile(fileStore.fileFor(file.relativePath)),
+                            )
+                        }.orEmpty()
+                    }
                     if (page.isNotBlank()) {
                         if (isNotEmpty()) append('\n')
                         append(page)
