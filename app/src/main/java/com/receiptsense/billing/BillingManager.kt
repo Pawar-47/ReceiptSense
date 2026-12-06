@@ -30,9 +30,9 @@ import kotlinx.coroutines.withContext
 
 /** The product identifiers that must exist in Play Console for this build. */
 object ProProducts {
-    const val MONTHLY = "receiptguard_pro_monthly"
-    const val ANNUAL = "receiptguard_pro_annual"
-    const val LIFETIME = "receiptguard_pro_lifetime"
+    const val MONTHLY = "receiptsense_pro_monthly"
+    const val ANNUAL = "receiptsense_pro_annual"
+    const val LIFETIME = "receiptsense_pro_lifetime"
 
     val subscriptions = listOf(MONTHLY, ANNUAL)
     val all = listOf(MONTHLY, ANNUAL, LIFETIME)

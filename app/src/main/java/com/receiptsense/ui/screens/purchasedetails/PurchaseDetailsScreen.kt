@@ -423,7 +423,7 @@ fun PurchaseDetailsScreen(
                                 .trim()
                                 .replace(' ', '-')
                                 .ifBlank { "purchase" }
-                            reportLauncher.launch("receiptguard-$safeName-report.pdf")
+                            reportLauncher.launch("receiptsense-$safeName-report.pdf")
                         },
                         contentPadding = PaddingValues(horizontal = Dimens.gutterLg, vertical = Dimens.gutterMd),
                         modifier = Modifier.testTag("purchase_export_pdf_button"),

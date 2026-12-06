@@ -126,7 +126,7 @@ fun BackupScreen(
             PrimaryButton(
                 label = "Export backup",
                 onClick = {
-                    val name = "receiptguard-backup-${LocalDate.now()}.zip"
+                    val name = "receiptsense-backup-${LocalDate.now()}.zip"
                     exportLauncher.launch(name)
                 },
                 icon = AppIcons.upload,
@@ -148,7 +148,7 @@ fun BackupScreen(
 
             SecondaryButton(
                 label = "Export purchases as CSV",
-                onClick = { csvLauncher.launch("receiptguard-purchases-${LocalDate.now()}.csv") },
+                onClick = { csvLauncher.launch("receiptsense-purchases-${LocalDate.now()}.csv") },
                 icon = AppIcons.share,
                 modifier = Modifier
                     .fillMaxWidth()

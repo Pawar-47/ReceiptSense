@@ -88,7 +88,7 @@ class BackupManager @Inject constructor(
 ) {
 
     companion object {
-        const val FORMAT = "receiptguard-backup"
+        const val FORMAT = "receiptsense-backup"
         const val VERSION = 1
         private const val MANIFEST = "backup.json"
         private const val FILES_PREFIX = "files/"
