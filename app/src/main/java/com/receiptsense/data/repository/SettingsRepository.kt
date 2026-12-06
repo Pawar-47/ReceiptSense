@@ -101,7 +101,6 @@ class SettingsRepository @Inject constructor(
     }
 }
 
-
 /**
  * The range every stored setting is read back into. A restored backup or a damaged file can
  * carry anything, and these are the values the rest of the app trusts: a currency a lookup

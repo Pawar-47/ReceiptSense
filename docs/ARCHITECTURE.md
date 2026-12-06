@@ -32,7 +32,7 @@ which the app has now superseded: the handoff's own files are not part of this r
 | Settings, reminder intervals (custom too) and delivery time, theme | Complete |
 | App lock (defers to the device's own credential check, and needs one) | Complete |
 | Pro upgrade via Google Play Billing | Implemented; needs products published in Play Console |
-| Unit tests (reminder policy, money parsing, receipt parsing) | Complete |
+| Unit tests (reminder policy, money parsing, receipt parsing, settings ranges) | Complete |
 | CSV export of every purchase | Complete |
 | Claim-ready PDF report per purchase | Complete |
 | Document viewer | Receipt pages render as thumbnails on the purchase; **full-screen viewing not built** |

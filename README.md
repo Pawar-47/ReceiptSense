@@ -30,7 +30,7 @@ kotlinx.serialization · Coil. Versions are pinned in `gradle/libs.versions.toml
 | Settings, reminder intervals and delivery time, theme | Complete |
 | App lock (defers to the device's own credential check) | Complete |
 | Pro upgrade via Google Play Billing | Implemented; needs products in Play Console |
-| Unit tests (reminder policy, money parsing, receipt parsing) | Complete |
+| Unit tests (reminder policy, money parsing, receipt parsing, settings ranges) | Complete |
 | CSV export, claim-ready PDF report per purchase | Complete |
 | Full-screen document viewer (a receipt page opens over the app, pinch to zoom) | Complete |
 
