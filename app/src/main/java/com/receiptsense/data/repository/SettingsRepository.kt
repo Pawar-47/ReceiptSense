@@ -73,22 +73,12 @@ class SettingsRepository @Inject constructor(
         themeMode = runCatching { ThemeMode.valueOf(this[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name) }
             .getOrDefault(ThemeMode.SYSTEM),
         appLockEnabled = this[Keys.APP_LOCK] ?: false,
-        // A restored or damaged value must never crash a currency lookup or point a reminder
-        // at a time of day and a day offset that do not exist.
-        defaultCurrency = (this[Keys.CURRENCY] ?: "USD")
-            .trim()
-            .uppercase()
-            .takeIf { it.length == 3 && it.all { character -> character.isLetter() } }
-            ?: "USD",
-        reminderOffsets = (this[Keys.REMINDER_OFFSETS] ?: "7,3,1,0")
-            .split(",")
-            .mapNotNull { it.trim().toIntOrNull() }
-            .filter { it in 0..365 }
-            .distinct()
-            .sortedDescending()
-            .ifEmpty { listOf(7, 3, 1, 0) },
-        reminderHour = (this[Keys.REMINDER_HOUR] ?: 9).coerceIn(0, 23),
-        reminderMinute = (this[Keys.REMINDER_MINUTE] ?: 0).coerceIn(0, 59),
+        // A restored backup or a damaged file can carry anything; these are the values the
+        // rest of the app trusts, so each is read back into range here.
+        defaultCurrency = SettingsRange.currency(this[Keys.CURRENCY]),
+        reminderOffsets = SettingsRange.offsets(this[Keys.REMINDER_OFFSETS]),
+        reminderHour = SettingsRange.hour(this[Keys.REMINDER_HOUR]),
+        reminderMinute = SettingsRange.minute(this[Keys.REMINDER_MINUTE]),
         notificationsEnabled = this[Keys.NOTIFICATIONS] ?: true,
         proEntitled = this[Keys.PRO_ENTITLED] ?: false,
         ocrUsesLifetime = this[Keys.OCR_USES] ?: 0,
@@ -109,4 +99,36 @@ class SettingsRepository @Inject constructor(
         val OCR_USES = intPreferencesKey("ocr_uses_lifetime")
         val LAST_BACKUP = longPreferencesKey("last_backup_at")
     }
+}
+
+
+/**
+ * The range every stored setting is read back into. A restored backup or a damaged file can
+ * carry anything, and these are the values the rest of the app trusts: a currency a lookup
+ * accepts, reminder offsets that point at a real day before the deadline, and a time of day
+ * that exists. The defaults are the same ones a fresh install starts with.
+ */
+internal object SettingsRange {
+
+    private val DefaultOffsets = listOf(7, 3, 1, 0)
+
+    fun currency(raw: String?): String =
+        (raw ?: "USD")
+            .trim()
+            .uppercase()
+            .takeIf { code -> code.length == 3 && code.all { character -> character.isLetter() } }
+            ?: "USD"
+
+    fun offsets(raw: String?): List<Int> =
+        (raw ?: DefaultOffsets.joinToString(","))
+            .split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in 0..365 }
+            .distinct()
+            .sortedDescending()
+            .ifEmpty { DefaultOffsets }
+
+    fun hour(raw: Int?): Int = (raw ?: 9).coerceIn(0, 23)
+
+    fun minute(raw: Int?): Int = (raw ?: 0).coerceIn(0, 59)
 }
