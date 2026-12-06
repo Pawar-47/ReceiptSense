@@ -14,6 +14,7 @@ import com.receiptsense.domain.model.ActivityType
 import com.receiptsense.domain.model.DeadlineStatus
 import com.receiptsense.domain.model.DeadlineType
 import com.receiptsense.domain.receipt.ReceiptIdentity
+import com.receiptsense.scanner.ReceiptFileStore
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -31,6 +32,7 @@ class PurchaseRepository @Inject constructor(
     private val database: ReceiptSenseDatabase,
     private val purchaseDao: PurchaseDao,
     private val searchDao: SearchDao,
+    private val fileStore: ReceiptFileStore,
     private val clock: Clock,
 ) {
 
@@ -227,7 +229,14 @@ class PurchaseRepository @Inject constructor(
     }
 
     suspend fun delete(id: Long) {
+        // The rows cascade with the purchase; the files go with it too, so a deleted receipt
+        // leaves nothing behind in private storage — and no photograph of a purchase someone
+        // deleted stays on the phone.
+        val documents = purchaseDao.getDocuments(id)
+        val attachments = purchaseDao.getAttachments(id)
         purchaseDao.deleteById(id)
+        documents.forEach { document -> fileStore.delete(document.storagePath) }
+        attachments.forEach { attachment -> fileStore.delete(attachment.storagePath) }
     }
 
     suspend fun getDocuments(purchaseId: Long): List<ReceiptDocumentEntity> =
