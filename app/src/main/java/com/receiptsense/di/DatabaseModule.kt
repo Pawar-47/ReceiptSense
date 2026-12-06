@@ -21,7 +21,7 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
 
-    const val DATABASE_NAME = "receiptguard.db"
+    const val DATABASE_NAME = "receiptsense.db"
 
     @Provides
     @Singleton

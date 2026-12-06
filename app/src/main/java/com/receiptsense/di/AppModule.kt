@@ -27,6 +27,6 @@ object AppModule {
     fun provideSettingsDataStore(
         @ApplicationContext context: Context,
     ): DataStore<Preferences> = PreferenceDataStoreFactory.create(
-        produceFile = { context.preferencesDataStoreFile("receiptguard_settings") },
+        produceFile = { context.preferencesDataStoreFile("receiptsense_settings") },
     )
 }
