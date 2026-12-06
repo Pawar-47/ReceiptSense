@@ -32,7 +32,7 @@ kotlinx.serialization · Coil. Versions are pinned in `gradle/libs.versions.toml
 | Pro upgrade via Google Play Billing | Implemented; needs products in Play Console |
 | Unit tests (reminder policy, money parsing, receipt parsing) | Complete |
 | CSV export, claim-ready PDF report per purchase | Complete |
-| Full-screen document viewer | Not built — receipt pages render as thumbnails |
+| Full-screen document viewer (a receipt page opens over the app, pinch to zoom) | Complete |
 
 ## Building
 
@@ -48,14 +48,13 @@ Locally, with JDK 17 and the Android SDK installed:
 ./gradlew testDebugUnitTest
 ```
 
-The release key never sits in the repository; without it no debug build works since only the
-debug keystore is used, and without `keystore.properties` the release build is unsigned. See
-[docs/RELEASE.md](docs/RELEASE.md) for signing, the version bump and the Play checklist.
+The release key never sits in the repository. The debug build is signed with Gradle's own debug
+key, so it needs nothing from you; without `keystore.properties` (or the `RECEIPTSENSE_*`
+variables) the release build is unsigned. See [docs/RELEASE.md](docs/RELEASE.md) for signing,
+the version bump and the Play checklist.
 
 ## Where things are
 
 - `app/` — the Android application, in `com.receiptsense`.
 - `docs/ARCHITECTURE.md` — how it is put together and the decisions behind it.
 - `docs/PRIVACY_POLICY.md`, `docs/PLAY_DATA_SAFETY.md`, `docs/RELEASE.md` — publishing.
-- `stitch_receiptguard_mobile_app_design/` — the Google Stitch design handoff the interface
-  follows (screens and design system).
