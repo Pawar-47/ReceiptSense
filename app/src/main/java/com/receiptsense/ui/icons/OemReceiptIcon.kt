@@ -87,7 +87,7 @@ private val ItemBars = listOf(
 
 private fun DrawScope.drawOemReceiptMark() {
     val unit = size.minDimension / MarkSize
-    scale(scale = unit, pivot = Offset.Zero) {
+    scale(scaleX = unit, scaleY = unit, pivot = Offset.Zero) {
         drawRect(
             brush = Brush.linearGradient(
                 colors = listOf(BgTopLeft, BgBottomRight),
@@ -135,7 +135,7 @@ private fun DrawScope.drawOemReceiptMark() {
             brush = Brush.linearGradient(
                 colors = listOf(ShieldGreenLeft, ShieldGreenRight),
                 start = Offset(56.5f, 61.5f),
-                end = Offset(79.5f, 85.5f),
+                end = Offset(79.5f, 84.5f),
             ),
         )
         drawPath(
@@ -167,15 +167,15 @@ private fun slipPath(): Path = Path().apply {
 private fun shieldPath(): Path = Path().apply {
     moveTo(56.5f, 61.5f)
     lineTo(79.5f, 61.5f)
-    lineTo(79.5f, 70.1f)
-    cubicTo(79.5f, 77.7f, 74.3f, 83f, 68f, 85.5f)
-    cubicTo(61.7f, 83f, 56.5f, 77.7f, 56.5f, 70.1f)
+    lineTo(79.5f, 69.6f)
+    cubicTo(79.5f, 76.9f, 74.3f, 82.1f, 68f, 84.5f)
+    cubicTo(61.7f, 82.1f, 56.5f, 76.9f, 56.5f, 69.6f)
     close()
 }
 
 /** The check inside the shield, drawn as a white round-capped stroke. */
 private fun checkPath(): Path = Path().apply {
-    moveTo(62.4f, 71.6f)
-    lineTo(66.2f, 75.4f)
-    lineTo(73.6f, 66.6f)
+    moveTo(62.4f, 70.8f)
+    lineTo(66.2f, 74.6f)
+    lineTo(73.6f, 65.8f)
 }
