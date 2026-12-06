@@ -1,35 +1,61 @@
 # ReceiptSense
 
-A native Android app for capturing, understanding and keeping track of receipts.
+**Never lose a receipt, return, or warranty.**
 
-## Status
+ReceiptSense is a native Android app for purchase lifecycle management: it keeps the original
+receipt, watches return windows and warranties, reminds you before a deadline closes, and keeps
+claims and repairs in one timeline. It is local-first — no account, no upload, no server.
 
-Repository created. The Android Studio project is being migrated here and ported
-to native Android (Kotlin) — see the commit history for progress.
+Kotlin · Jetpack Compose · Material 3 · Room · Hilt · Navigation Compose · DataStore ·
+WorkManager · AlarmManager · ML Kit (Document Scanner, Text Recognition) · Google Play Billing ·
+kotlinx.serialization · Coil. Versions are pinned in `gradle/libs.versions.toml`.
 
-## Project layout (Android / Gradle)
+## What is implemented
 
-```
-ReceiptSense/
-├── app/                     # application module
-│   ├── src/main/
-│   │   ├── AndroidManifest.xml
-│   │   ├── java/…           # Kotlin sources
-│   │   └── res/             # layouts, drawables, values
-│   ├── build.gradle.kts
-│   └── proguard-rules.pro
-├── gradle/                  # version catalog + wrapper
-├── build.gradle.kts
-├── settings.gradle.kts
-└── gradle.properties
-```
+| Area | State |
+| --- | --- |
+| Design system (colours, type, spacing, shapes) | Ported, light and dark |
+| Database (13 entities, FTS index, foreign keys, indexes) | Complete, schema version 2 |
+| Purchase CRUD, items, archive, delete, timeline | Complete |
+| Deadlines (8 types), statuses, per-deadline reminders | Complete |
+| Reminder engine (AlarmManager + WorkManager repair, boot recovery, snooze, handled) | Complete |
+| Warranties as independent coverage periods, with an add-cover flow | Complete |
+| Claims, repairs, activity timeline | Complete |
+| Full-text search (Room FTS4) over merchant, product, notes, OCR text, serial, order number | Complete |
+| Receipt scanning (ML Kit Document Scanner), gallery and PDF import | Complete |
+| OCR reading of up to three pages, rows rebuilt in reading order | Complete |
+| Context-aware receipt parsing, return windows and warranties from the receipt | Complete |
+| OCR review with editable suggestions and duplicate detection | Complete |
+| Backup and restore (versioned ZIP with `backup.json` + original files) | Complete |
+| Settings, reminder intervals and delivery time, theme | Complete |
+| App lock (defers to the device's own credential check) | Complete |
+| Pro upgrade via Google Play Billing | Implemented; needs products in Play Console |
+| Unit tests (reminder policy, money parsing, receipt parsing) | Complete |
+| CSV export, claim-ready PDF report per purchase | Complete |
+| Full-screen document viewer | Not built — receipt pages render as thumbnails |
 
-## Build
+## Building
+
+Everything builds on GitHub Actions: every push and pull request runs **Debug build and
+tests**, which compiles the debug APK and runs the unit tests, then uploads the APK as the
+run's `receiptsense-debug-apk` artifact. Download it from the run's **Artifacts** section and
+install it on a device or emulator.
+
+Locally, with JDK 17 and the Android SDK installed:
 
 ```bash
-./gradlew assembleDebug      # build a debug APK
-./gradlew installDebug       # install on a connected device
-./gradlew test               # unit tests
+./gradlew assembleDebug
+./gradlew testDebugUnitTest
 ```
 
-Requires JDK 17 and Android SDK Platform 34+.
+The release key never sits in the repository; without it no debug build works since only the
+debug keystore is used, and without `keystore.properties` the release build is unsigned. See
+[docs/RELEASE.md](docs/RELEASE.md) for signing, the version bump and the Play checklist.
+
+## Where things are
+
+- `app/` — the Android application, in `com.receiptsense`.
+- `docs/ARCHITECTURE.md` — how it is put together and the decisions behind it.
+- `docs/PRIVACY_POLICY.md`, `docs/PLAY_DATA_SAFETY.md`, `docs/RELEASE.md` — publishing.
+- `stitch_receiptguard_mobile_app_design/` — the Google Stitch design handoff the interface
+  follows (screens and design system).

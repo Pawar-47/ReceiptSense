@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Themed (monochrome) launcher icon: one silhouette, a receipt with the shield and the
+  check cut out of it, so the system can tint it on Android 13 and later.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M43,26h22a5,5 0,0 1,5 5v46a5,5 0,0 1,-5 5h-22a5,5 0,0 1,-5 -5v-46a5,5 0,0 1,5 -5zM54,45l14,5.5v10.5c0,9 -6.5,15.5 -14,18.5c-7.5,-3 -14,-9.5 -14,-18.5v-10.5zM48.2,61.2l4,4.2l8,-9v4.4l-8,9l-4,-4.2z" />
+</vector>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ReceiptSense's icon: a silver receipt with an emerald shield and a check cut into its
+  lower half. Drawn inside the 66dp adaptive-icon safe zone, with a darker plate behind
+  the receipt for depth.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- The plate behind the receipt: depth without a drop shadow. -->
+    <path
+        android:fillColor="#2EFFFFFF"
+        android:pathData="M44.6,27.6h22a5,5 0,0 1,5 5v46a5,5 0 0 1,-5 5h-22a5,5 0 0 1,-5 -5v-46a5,5 0 0 1,5 -5z" />
+
+    <!-- The receipt itself. -->
+    <path
+        android:fillColor="#FFF4F6F7"
+        android:pathData="M43,26h22a5,5 0 0 1,5 5v46a5,5 0 0 1,-5 5h-22a5,5 0 0 1,-5 -5v-46a5,5 0 0 1,5 -5z" />
+
+    <!-- Printed lines, above the shield only. -->
+    <path
+        android:fillColor="#FF3A4147"
+        android:pathData="M44,33h20v3h-20zM44,39h20v3h-20z" />
+
+    <!-- The shield: protection stamped over the receipt. -->
+    <path
+        android:fillColor="#FF11897A"
+        android:pathData="M54,45l14,5.5v10.5c0,9 -6.5,15.5 -14,18.5c-7.5,-3 -14,-9.5 -14,-18.5v-10.5z" />
+
+    <!-- The check: the purchase is covered. -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3"
+        android:pathData="M48.2,61.2l4,4.2l8,-9" />
+</vector>

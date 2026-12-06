@@ -1,0 +1,91 @@
+package com.receiptsense.data.repository
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.receiptsense.domain.model.AppSettings
+import com.receiptsense.domain.model.ThemeMode
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+/**
+ * User settings. Kept out of Room because they are a single small document, and included
+ * in portable backups explicitly rather than implicitly.
+ */
+@Singleton
+class SettingsRepository @Inject constructor(
+    private val dataStore: DataStore<Preferences>,
+) {
+
+    val settings: Flow<AppSettings> = dataStore.data.map { it.toSettings() }
+
+    suspend fun current(): AppSettings = settings.first()
+
+    suspend fun update(transform: (AppSettings) -> AppSettings) {
+        dataStore.edit { prefs ->
+            val next = transform(prefs.toSettings())
+            prefs[Keys.USER_NAME] = next.userName
+            prefs[Keys.ONBOARDING_COMPLETE] = next.onboardingComplete
+            prefs[Keys.THEME_MODE] = next.themeMode.name
+            prefs[Keys.APP_LOCK] = next.appLockEnabled
+            prefs[Keys.CURRENCY] = next.defaultCurrency
+            prefs[Keys.REMINDER_OFFSETS] = next.reminderOffsets.joinToString(",")
+            prefs[Keys.REMINDER_HOUR] = next.reminderHour
+            prefs[Keys.REMINDER_MINUTE] = next.reminderMinute
+            prefs[Keys.NOTIFICATIONS] = next.notificationsEnabled
+            prefs[Keys.PRO_ENTITLED] = next.proEntitled
+            prefs[Keys.OCR_USES] = next.ocrUsesLifetime
+            next.lastBackupAtEpochMilli?.let { prefs[Keys.LAST_BACKUP] = it }
+        }
+    }
+
+    suspend fun setPro(entitled: Boolean) = update { it.copy(proEntitled = entitled) }
+
+    suspend fun recordOcrUse() = update { it.copy(ocrUsesLifetime = it.ocrUsesLifetime + 1) }
+
+    suspend fun markBackup(epochMilli: Long) = update { it.copy(lastBackupAtEpochMilli = epochMilli) }
+
+    suspend fun completeOnboarding(name: String) =
+        update { it.copy(onboardingComplete = true, userName = name.trim()) }
+
+    private fun Preferences.toSettings(): AppSettings = AppSettings(
+        userName = this[Keys.USER_NAME] ?: "",
+        onboardingComplete = this[Keys.ONBOARDING_COMPLETE] ?: false,
+        themeMode = runCatching { ThemeMode.valueOf(this[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name) }
+            .getOrDefault(ThemeMode.SYSTEM),
+        appLockEnabled = this[Keys.APP_LOCK] ?: false,
+        defaultCurrency = this[Keys.CURRENCY] ?: "USD",
+        reminderOffsets = (this[Keys.REMINDER_OFFSETS] ?: "7,3,1,0")
+            .split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .ifEmpty { listOf(7, 3, 1, 0) },
+        reminderHour = this[Keys.REMINDER_HOUR] ?: 9,
+        reminderMinute = this[Keys.REMINDER_MINUTE] ?: 0,
+        notificationsEnabled = this[Keys.NOTIFICATIONS] ?: true,
+        proEntitled = this[Keys.PRO_ENTITLED] ?: false,
+        ocrUsesLifetime = this[Keys.OCR_USES] ?: 0,
+        lastBackupAtEpochMilli = this[Keys.LAST_BACKUP],
+    )
+
+    private object Keys {
+        val USER_NAME = stringPreferencesKey("user_name")
+        val ONBOARDING_COMPLETE = booleanPreferencesKey("onboarding_complete")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val APP_LOCK = booleanPreferencesKey("app_lock")
+        val CURRENCY = stringPreferencesKey("default_currency")
+        val REMINDER_OFFSETS = stringPreferencesKey("reminder_offsets")
+        val REMINDER_HOUR = intPreferencesKey("reminder_hour")
+        val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
+        val NOTIFICATIONS = booleanPreferencesKey("notifications_enabled")
+        val PRO_ENTITLED = booleanPreferencesKey("pro_entitled")
+        val OCR_USES = intPreferencesKey("ocr_uses_lifetime")
+        val LAST_BACKUP = longPreferencesKey("last_backup_at")
+    }
+}

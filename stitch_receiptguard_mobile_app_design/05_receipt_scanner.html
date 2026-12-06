@@ -1,0 +1,375 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ReceiptGuard — Receipt Scanner</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-blue': '#007AFF',
+        'brand-grouped': '#F2F2F7',
+        'brand-green': '#34C759',
+        'brand-amber': '#FF9500',
+        'brand-red': '#FF3B30',
+        'light-primary': '#0066CC',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#0066CC',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#006E28',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#6FFB85',
+        'light-on-secondary-container': '#00732A',
+        'light-tertiary': '#894D00',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#AC6300',
+        'light-on-tertiary-container': '#FFFBFF',
+        'light-error': '#C0000A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD5',
+        'light-on-error-container': '#930005',
+        'light-warning': '#8C5000',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDCBF',
+        'light-on-warning-container': '#2D1600',
+        'light-success': '#006E28',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#72FE88',
+        'light-on-success-container': '#002107',
+        'light-background': '#F2F2F7',
+        'light-on-background': '#1A1C1F',
+        'light-surface': '#F2F2F7',
+        'light-surface-dim': '#D9DADE',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F2F7',
+        'light-surface-container': '#E9E9EF',
+        'light-surface-container-high': '#E2E2E8',
+        'light-surface-container-highest': '#DADAE0',
+        'light-on-surface': '#1A1C1F',
+        'light-surface-variant': '#DDE2F4',
+        'light-on-surface-variant': '#414755',
+        'light-outline': '#666C7A',
+        'light-outline-variant': '#C6C6CC',
+        'light-inverse-surface': '#2E3034',
+        'light-inverse-on-surface': '#F0F0F5',
+        'light-inverse-primary': '#ADC6FF',
+        'dark-primary': '#ADC6FF',
+        'dark-on-primary': '#002E69',
+        'dark-primary-container': '#4B8EFF',
+        'dark-on-primary-container': '#001435',
+        'dark-secondary': '#53E16F',
+        'dark-on-secondary': '#003911',
+        'dark-secondary-container': '#05B046',
+        'dark-on-secondary-container': '#003A11',
+        'dark-tertiary': '#FFB874',
+        'dark-on-tertiary': '#4B2800',
+        'dark-tertiary-container': '#D47B00',
+        'dark-on-tertiary-container': '#241100',
+        'dark-error': '#FFB4AA',
+        'dark-on-error': '#690003',
+        'dark-error-container': '#930005',
+        'dark-on-error-container': '#FFDAD5',
+        'dark-warning': '#FFB874',
+        'dark-on-warning': '#4B2800',
+        'dark-warning-container': '#6A3B00',
+        'dark-on-warning-container': '#FFDCBF',
+        'dark-success': '#53E16F',
+        'dark-on-success': '#003911',
+        'dark-success-container': '#00531C',
+        'dark-on-success-container': '#72FE88',
+        'dark-background': '#111317',
+        'dark-on-background': '#E2E2E7',
+        'dark-surface': '#111317',
+        'dark-surface-dim': '#111317',
+        'dark-surface-bright': '#37393D',
+        'dark-surface-container-lowest': '#0C0E12',
+        'dark-surface-container-low': '#1A1C1F',
+        'dark-surface-container': '#1E2023',
+        'dark-surface-container-high': '#282A2E',
+        'dark-surface-container-highest': '#333539',
+        'dark-on-surface': '#E2E2E7',
+        'dark-surface-variant': '#414755',
+        'dark-on-surface-variant': '#C1C6D7',
+        'dark-outline': '#8B90A0',
+        'dark-outline-variant': '#414755',
+        'dark-inverse-surface': '#E2E2E7',
+        'dark-inverse-on-surface': '#2E3034',
+        'dark-inverse-primary': '#005BC1',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '28px',
+        'page-margin': '16px',
+        'nav-height': '72px',
+      },
+      fontFamily: {
+        'display': ['"Wix Madefor Display"', 'sans-serif'],
+        'headline': ['"Wix Madefor Display"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-dark-surface-container-lowest text-dark-on-surface antialiased">
+  <div class="min-h-[884px] max-w-[430px] mx-auto flex flex-col justify-between bg-dark-surface-container-lowest text-dark-on-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Top Scanner Controls -->
+    <header class="flex items-center justify-between px-page-margin pt-gutter-lg pb-gutter-md">
+      <a href="../add-purchase/AddPurchase.html" aria-label="Close scanner" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high text-dark-on-surface">
+        <span class="material-symbols-outlined text-[22px]" aria-hidden="true">close</span>
+      </a>
+
+      <div class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-high">
+        <button type="button" id="mode-auto" onclick="setCaptureMode(&#39;auto&#39;)" class="px-gutter-sm py-gutter-xs rounded-full bg-brand-green text-dark-on-secondary-container font-label text-label-sm">Auto</button>
+        <button type="button" id="mode-manual" onclick="setCaptureMode(&#39;manual&#39;)" class="px-gutter-sm py-gutter-xs rounded-full text-dark-on-surface-variant font-label text-label-sm">Manual</button>
+      </div>
+
+      <div class="flex items-center gap-gutter-xs">
+        <button type="button" onclick="togglePermissionDenied()" class="px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-high text-dark-on-surface-variant font-label text-label-sm">
+          <span id="perm-toggle-label">No camera</span>
+        </button>
+        <button type="button" id="flash-btn" onclick="toggleFlash()" aria-label="Toggle flash" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high text-dark-on-surface">
+          <span id="flash-icon" class="material-symbols-outlined text-[20px]" aria-hidden="true">flash_off</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Viewfinder / Crop & Enhance / Permission Denied Stage -->
+    <main class="flex-1 flex flex-col justify-center px-page-margin gap-gutter-md">
+      <!-- Camera Permission Denied Fallback State -->
+      <div id="permission-denied-stage" class="hidden flex-col items-center justify-center text-center rounded-xl bg-dark-surface-container p-gutter-xl gap-gutter-lg aspect-[3/4]">
+        <div class="w-16 h-16 rounded-full bg-dark-error-container text-dark-on-error-container flex items-center justify-center">
+          <span class="material-symbols-outlined text-[32px]" aria-hidden="true">no_photography</span>
+        </div>
+        <div class="flex flex-col gap-gutter-xs max-w-[260px]">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface">Camera access needed</h1>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant text-pretty">
+            Allow camera access in Android Settings to scan paper receipts, or import an existing photo or PDF instead.
+          </p>
+        </div>
+        <div class="w-full flex flex-col gap-gutter-sm">
+          <button type="button" onclick="togglePermissionDenied()" class="w-full min-h-12 rounded-full bg-dark-primary text-dark-on-primary font-label text-label-lg">
+            Open Android Settings
+          </button>
+          <a href="../ocr-review/OcrReview.html" class="w-full inline-flex items-center justify-center min-h-12 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-lg">
+            Import photo or enter manually
+          </a>
+        </div>
+      </div>
+
+      <!-- Live Viewfinder State -->
+      <div id="viewfinder-stage" class="relative rounded-xl overflow-hidden bg-dark-surface-container border border-dark-outline-variant/60 aspect-[3/4] flex items-center justify-center">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrADPCtOQckTXvEBrrC9Dv_dlPmvS-ZohZIR5LTILTx_79geLg27JEawcTuqQYrKboZ2bCIwvFLPEXCwsz_DM421A3MMJC8bOlS76NFeM1R5R5-jYv3M1eGFlJobuQ14GgR9Hd8yO5QnZ94f0JnzYtULGsZMuge3hX5D9egpyAEKNw9fF9szReBe-AftbM-Yqb_Mp9qWLMtHxWINSVrehcD9AnqZzFGRRiMdHwkIWfpakIttOTUq" alt="Receipt inside scanner viewfinder" class="w-full h-full object-cover opacity-90">
+        <!-- Scrim for edge detection frame -->
+        <div class="absolute inset-0 bg-dark-surface-container-lowest/25"></div>
+
+        <!-- Edge Detection Corner Brackets -->
+        <div class="absolute inset-6 border-2 border-brand-green/80 rounded-lg pointer-events-none flex flex-col justify-between p-gutter-md">
+          <div class="flex justify-between">
+            <span class="w-5 h-5 border-t-4 border-l-4 border-brand-green rounded-tl-xs"></span>
+            <span class="w-5 h-5 border-t-4 border-r-4 border-brand-green rounded-tr-xs"></span>
+          </div>
+          <div class="self-center px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-lowest/90 text-dark-on-surface flex items-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-[16px] text-brand-green" aria-hidden="true">crop_free</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Edges detected · Hold steady</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="w-5 h-5 border-b-4 border-l-4 border-brand-green rounded-bl-xs"></span>
+            <span class="w-5 h-5 border-b-4 border-r-4 border-brand-green rounded-br-xs"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Post-Capture Adjustment State (Hidden until capture) -->
+      <div id="adjust-stage" class="hidden flex-col gap-gutter-md">
+        <div class="relative rounded-xl overflow-hidden bg-dark-surface-container border border-brand-green aspect-[3/4]">
+          <img id="captured-img" src="https://lh3.googleusercontent.com/aida/ALJJyrADPCtOQckTXvEBrrC9Dv_dlPmvS-ZohZIR5LTILTx_79geLg27JEawcTuqQYrKboZ2bCIwvFLPEXCwsz_DM421A3MMJC8bOlS76NFeM1R5R5-jYv3M1eGFlJobuQ14GgR9Hd8yO5QnZ94f0JnzYtULGsZMuge3hX5D9egpyAEKNw9fF9szReBe-AftbM-Yqb_Mp9qWLMtHxWINSVrehcD9AnqZzFGRRiMdHwkIWfpakIttOTUq" alt="Captured receipt preview" class="w-full h-full object-cover transition-transform duration-surface-enter">
+          <div class="absolute top-gutter-md left-gutter-md px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-lowest/90 text-brand-green font-label text-label-sm flex items-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-[14px]" aria-hidden="true">auto_fix_high</span>
+            <span id="enhance-label">Enhanced: Crisp Document</span>
+          </div>
+        </div>
+
+        <!-- Crop, Rotate, Enhance Toolbar -->
+        <div class="grid grid-cols-3 gap-gutter-sm">
+          <button type="button" onclick="rotateReceipt()" class="flex flex-col items-center justify-center gap-gutter-xs py-gutter-md rounded-DEFAULT bg-dark-surface-container-high text-dark-on-surface">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">rotate_right</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Rotate</span>
+          </button>
+          <button type="button" onclick="toggleEnhance()" class="flex flex-col items-center justify-center gap-gutter-xs py-gutter-md rounded-DEFAULT bg-dark-surface-container-high text-dark-on-surface">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">contrast</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Enhance</span>
+          </button>
+          <button type="button" onclick="addPage()" class="flex flex-col items-center justify-center gap-gutter-xs py-gutter-md rounded-DEFAULT bg-dark-surface-container-high text-dark-on-surface">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">note_add</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Add page</span>
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Shutter / Confirmation Bar -->
+    <footer class="px-page-margin py-gutter-xl">
+      <div id="shutter-controls" class="flex items-center justify-between">
+        <div class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded-full bg-dark-surface-container-high">
+          <span class="material-symbols-outlined text-[18px] text-dark-on-surface-variant" aria-hidden="true">layers</span>
+          <span id="page-count" data-design-text-token="label-md" class="font-label text-label-md tabular-nums">1 page</span>
+        </div>
+
+        <button type="button" onclick="captureReceipt()" aria-label="Capture receipt" class="w-[72px] h-[72px] rounded-full border-4 border-dark-on-surface flex items-center justify-center p-1 transition-transform duration-state-change active:scale-95">
+          <span class="w-full h-full rounded-full bg-dark-on-surface block"></span>
+        </button>
+
+        <a href="../ocr-review/OcrReview.html" class="inline-flex items-center justify-center min-h-[44px] px-gutter-lg rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-md">
+          <span data-design-text-token="label-md">Gallery</span>
+        </a>
+      </div>
+
+      <div id="confirm-controls" class="hidden items-center justify-between gap-gutter-md">
+        <button type="button" onclick="retakeReceipt()" class="flex-1 min-h-[48px] rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-lg">
+          <span data-design-text-token="label-lg">Retake</span>
+        </button>
+        <a href="../ocr-review/OcrReview.html" class="flex-1 inline-flex items-center justify-center gap-gutter-xs min-h-[48px] rounded-full bg-brand-green text-dark-on-secondary-container font-label text-label-lg">
+          <span data-design-text-token="label-lg">Use scan</span>
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_forward</span>
+        </a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    let flashOn = false;
+    let rotation = 0;
+    let enhanced = true;
+    let pages = 1;
+
+    function setCaptureMode(mode) {
+      const autoBtn = document.getElementById('mode-auto');
+      const manBtn = document.getElementById('mode-manual');
+      if (mode === 'auto') {
+        autoBtn.className = 'px-gutter-sm py-gutter-xs rounded-full bg-brand-green text-dark-on-secondary-container font-label text-label-sm';
+        manBtn.className = 'px-gutter-sm py-gutter-xs rounded-full text-dark-on-surface-variant font-label text-label-sm';
+      } else {
+        manBtn.className = 'px-gutter-sm py-gutter-xs rounded-full bg-brand-green text-dark-on-secondary-container font-label text-label-sm';
+        autoBtn.className = 'px-gutter-sm py-gutter-xs rounded-full text-dark-on-surface-variant font-label text-label-sm';
+      }
+    }
+
+    function toggleFlash() {
+      flashOn = !flashOn;
+      document.getElementById('flash-icon').textContent = flashOn ? 'flash_on' : 'flash_off';
+    }
+
+    function captureReceipt() {
+      document.getElementById('viewfinder-stage').classList.add('hidden');
+      const adj = document.getElementById('adjust-stage');
+      adj.classList.remove('hidden');
+      adj.classList.add('flex');
+      document.getElementById('shutter-controls').classList.add('hidden');
+      const conf = document.getElementById('confirm-controls');
+      conf.classList.remove('hidden');
+      conf.classList.add('flex');
+    }
+
+    function retakeReceipt() {
+      document.getElementById('viewfinder-stage').classList.remove('hidden');
+      const adj = document.getElementById('adjust-stage');
+      adj.classList.add('hidden');
+      adj.classList.remove('flex');
+      document.getElementById('shutter-controls').classList.remove('hidden');
+      const conf = document.getElementById('confirm-controls');
+      conf.classList.add('hidden');
+      conf.classList.remove('flex');
+    }
+
+    function rotateReceipt() {
+      rotation = (rotation + 90) % 360;
+      document.getElementById('captured-img').style.transform = 'rotate(' + rotation + 'deg)';
+    }
+
+    function toggleEnhance() {
+      enhanced = !enhanced;
+      const img = document.getElementById('captured-img');
+      img.classList.toggle('grayscale', enhanced);
+      img.classList.toggle('contrast-125', enhanced);
+      document.getElementById('enhance-label').textContent = enhanced ? 'Enhanced: Crisp Document' : 'Original Photo';
+    }
+
+    let permDenied = false;
+    function togglePermissionDenied() {
+      permDenied = !permDenied;
+      const permStage = document.getElementById('permission-denied-stage');
+      permStage.classList.toggle('hidden', !permDenied);
+      permStage.classList.toggle('flex', permDenied);
+      document.getElementById('viewfinder-stage').classList.toggle('hidden', permDenied);
+      document.getElementById('shutter-controls').classList.toggle('hidden', permDenied);
+      document.getElementById('perm-toggle-label').textContent = permDenied ? 'Camera' : 'No camera';
+    }
+
+    function addPage() {
+      pages++;
+      document.getElementById('page-count').textContent = pages + ' pages';
+      retakeReceipt();
+    }
+  </script>
+
+
+</body></html>
