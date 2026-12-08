@@ -42,6 +42,8 @@ class PurchaseRepository @Inject constructor(
         val quantity: Double = 1.0,
         val unitPriceMinor: Long = 0,
         val totalMinor: Long = 0,
+        /** The category this product was classified into, kept per product. */
+        val categoryName: String? = null,
     )
 
     data class Draft(
@@ -126,7 +128,14 @@ class PurchaseRepository @Inject constructor(
             notes = purchase.notes,
             ocrText = purchase.ocrText,
             items = items.map {
-                ItemDraft(it.id, it.name, it.quantity, it.unitPriceMinor, it.totalMinor)
+                ItemDraft(
+                    id = it.id,
+                    name = it.name,
+                    quantity = it.quantity,
+                    unitPriceMinor = it.unitPriceMinor,
+                    totalMinor = it.totalMinor,
+                    categoryName = it.categoryName,
+                )
             },
         )
     }
@@ -215,6 +224,7 @@ class PurchaseRepository @Inject constructor(
                 unitPriceMinor = item.unitPriceMinor,
                 totalMinor = item.totalMinor,
                 position = index,
+                categoryName = item.categoryName?.trim()?.takeIf { it.isNotEmpty() },
             )
             if (entity.id > 0L) toUpdate += entity else toInsert += entity
         }

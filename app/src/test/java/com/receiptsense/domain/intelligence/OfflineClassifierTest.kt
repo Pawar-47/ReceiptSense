@@ -39,7 +39,7 @@ class OfflineClassifierTest {
     @Test
     fun `classifier resolves products, brands, and receipts deterministically`() {
         val fridge = OfflineClassifier.classifyProduct("Samsung Refrigerator", "Best Buy")
-        assertEquals("Home Appliances", fridge.category)
+        assertEquals("Kitchen Appliances", fridge.category)
         assertEquals("Samsung", fridge.matchedBrand)
 
         val phone = OfflineClassifier.classifyProduct("iPhone Charger", "Apple Store")
@@ -52,6 +52,27 @@ class OfflineClassifierTest {
             merchantName = "Micro Center",
         )
         assertEquals("Computer Hardware", receipt.category)
+    }
+
+    @Test
+    fun `kitchen products are their own category`() {
+        assertEquals("Kitchen Appliances", OfflineClassifier.classifyProduct("Microwave").category)
+        assertEquals("Kitchen Appliances", OfflineClassifier.classifyProduct("Espresso Machine").category)
+        assertEquals("Home Appliances", OfflineClassifier.classifyProduct("Washing Machine").category)
+    }
+
+    @Test
+    fun `a shop does not decide the category of an unknown product`() {
+        assertEquals("Other", OfflineClassifier.classifyProduct("Zzzqqq", "Apple Store").category)
+        // The shop is only a hint when nothing on the receipt is a known product.
+        assertEquals(
+            "Mobile Phones & Accessories",
+            OfflineClassifier.classifyReceipt(
+                productTitle = "Zzzqqq",
+                itemNames = listOf("Zzzqqq"),
+                merchantName = "Apple Store",
+            ).category,
+        )
     }
 
     @Test

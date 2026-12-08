@@ -24,13 +24,12 @@ object OfflineClassifier {
         val clean = OfflineCatalog.normalizeText(productName)
         val expanded = OfflineCatalog.expandAbbreviations(clean)
         val brand = OfflineCatalog.findBrandInText(productName)
-            ?: OfflineCatalog.findBrandInText(merchantName)
 
         if (clean.isNotBlank()) {
             // 1. Direct normalized lookup (exact product name)
             OfflineCatalog.data.productByLower[expanded]?.let { exact ->
                 return ClassificationResult(
-                    category = canonicalizeCategory(exact.category),
+                    category = categoryFor(exact.category, exact.subcategory),
                     subcategory = exact.subcategory,
                     matchedProduct = exact.name,
                     matchedBrand = brand?.name,
@@ -46,7 +45,7 @@ object OfflineClassifier {
                 val bigram = "${words[i]} ${words[i + 1]}"
                 OfflineCatalog.data.productByLower[bigram]?.let { hit ->
                     return ClassificationResult(
-                        category = canonicalizeCategory(hit.category),
+                        category = categoryFor(hit.category, hit.subcategory),
                         subcategory = hit.subcategory,
                         matchedProduct = hit.name,
                         matchedBrand = brand?.name,
@@ -61,7 +60,7 @@ object OfflineClassifier {
             for (word in words.asReversed()) {
                 OfflineCatalog.data.productByLower[word]?.let { hit ->
                     return ClassificationResult(
-                        category = canonicalizeCategory(hit.category),
+                        category = categoryFor(hit.category, hit.subcategory),
                         subcategory = hit.subcategory,
                         matchedProduct = hit.name,
                         matchedBrand = brand?.name,
@@ -80,7 +79,7 @@ object OfflineClassifier {
                 val shared = hitTokens.intersect(queryTokens).size
                 if (shared > 0 && shared >= minOf(hitTokens.size, queryTokens.size)) {
                     return ClassificationResult(
-                        category = canonicalizeCategory(bestOverlap.category),
+                        category = categoryFor(bestOverlap.category, bestOverlap.subcategory),
                         subcategory = bestOverlap.subcategory,
                         matchedProduct = bestOverlap.name,
                         matchedBrand = brand?.name,
@@ -101,19 +100,8 @@ object OfflineClassifier {
             )
         }
 
-        // 6. Fallback to merchant hint table
-        val normMerchant = OfflineCatalog.normalizeText(merchantName)
-        if (normMerchant.isNotBlank()) {
-            OfflineDictionaries.merchantCategoryHints.entries
-                .firstOrNull { (key, _) -> normMerchant.contains(key) }
-                ?.let { (_, cat) ->
-                    return ClassificationResult(
-                        category = canonicalizeCategory(cat),
-                        confidence = 0.55f,
-                    )
-                }
-        }
-
+        // 6. A name no product explains is not given the shop's category: each product is its
+        // own record, and one shop sells many kinds of thing.
         return ClassificationResult(category = "Other", confidence = 0.1f)
     }
 
@@ -135,7 +123,7 @@ object OfflineClassifier {
         val votes = HashMap<String, Float>()
         var bestResult: ClassificationResult? = null
         inputs.forEachIndexed { index, name ->
-            val res = classifyProduct(name, merchantName.orEmpty())
+            val res = classifyProduct(name)
             if (res.category != "Other" || bestResult == null) {
                 if (res.confidence > (bestResult?.confidence ?: 0f)) {
                     bestResult = res
@@ -160,8 +148,20 @@ object OfflineClassifier {
                 confidence = matching?.confidence ?: 0.75f,
             )
         } else {
-            classifyProduct(inputs.first(), merchantName.orEmpty())
+            // Nothing on the receipt is a known product: the shop itself is the only hint left.
+            merchantHint(merchantName)?.let { hint ->
+                return ClassificationResult(category = hint, confidence = 0.55f)
+            }
+            classifyProduct(inputs.first())
         }
+    }
+
+    private fun merchantHint(merchantName: String?): String? {
+        val normMerchant = OfflineCatalog.normalizeText(merchantName.orEmpty())
+        if (normMerchant.isBlank()) return null
+        return OfflineDictionaries.merchantCategoryHints.entries
+            .firstOrNull { (key, _) -> normMerchant.contains(key) }
+            ?.let { (_, category) -> canonicalizeCategory(category) }
     }
 
     fun isKnownProductLine(line: String): Boolean {
@@ -174,6 +174,18 @@ object OfflineClassifier {
             OfflineCatalog.data.productByLower.containsKey(tok) ||
                 OfflineCatalog.data.brandByLower.containsKey(tok)
         }
+    }
+
+    /**
+     * A catalog entry's category, with the kitchen part of Home Appliances (cookers, blenders,
+     * coffee makers) reported as Kitchen Appliances.
+     */
+    private fun categoryFor(category: String, subcategory: String?): String {
+        val base = canonicalizeCategory(category)
+        val kitchen = base == "Home Appliances" &&
+            subcategory != null &&
+            (subcategory.startsWith("Kitchen") || subcategory == "Coffee & Tea")
+        return if (kitchen) "Kitchen Appliances" else base
     }
 
     fun canonicalizeCategory(raw: String): String {

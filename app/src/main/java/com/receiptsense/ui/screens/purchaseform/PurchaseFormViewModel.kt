@@ -56,6 +56,7 @@ class PurchaseFormViewModel @Inject constructor(
         val quantity: Double = 1.0,
         val amountText: String = "",
         val returnDate: LocalDate? = null,
+        val exchangeDate: LocalDate? = null,
         val warrantyEndDate: LocalDate? = null,
         val categoryName: String? = null,
         val suggestedWarrantyMonths: Int? = null,
@@ -162,6 +163,12 @@ class PurchaseFormViewModel @Inject constructor(
                                     it.type == DeadlineType.RETURN &&
                                     it.status == DeadlineStatus.ACTIVE
                             }?.dueDate
+                        val itemExchange = existingDeadlines
+                            .firstOrNull {
+                                it.purchaseItemId == item.id &&
+                                    it.type == DeadlineType.EXCHANGE &&
+                                    it.status == DeadlineStatus.ACTIVE
+                            }?.dueDate
                         val itemWarranty = existingWarranties
                             .firstOrNull { it.purchaseItemId == item.id && it.endDate != null }
                             ?.endDate
@@ -170,7 +177,7 @@ class PurchaseFormViewModel @Inject constructor(
                                     (it.type == DeadlineType.WARRANTY || it.type == DeadlineType.EXTENDED_WARRANTY) &&
                                     it.status == DeadlineStatus.ACTIVE
                             }?.dueDate
-                        val info = offlineLexiconRepository.classifyProduct(item.name, draft.merchantName)
+                        val info = offlineLexiconRepository.classifyProduct(item.name)
                         ItemRow(
                             key = nextItemKey,
                             id = item.id,
@@ -178,8 +185,10 @@ class PurchaseFormViewModel @Inject constructor(
                             quantity = item.quantity,
                             amountText = Money.formatInput(item.totalMinor, draft.currencyCode),
                             returnDate = itemReturn,
+                            exchangeDate = itemExchange,
                             warrantyEndDate = itemWarranty,
-                            categoryName = info.category.takeIf { it != "Other" },
+                            categoryName = item.categoryName
+                                ?: info.category.takeIf { it != "Other" },
                             suggestedWarrantyMonths = info.suggestedWarrantyMonths,
                         )
                     },
@@ -212,7 +221,7 @@ class PurchaseFormViewModel @Inject constructor(
 
                 val mappedItems = scan.items.map { item ->
                     nextItemKey += 1
-                    val info = offlineLexiconRepository.classifyProduct(item.name, scan.merchant)
+                    val info = offlineLexiconRepository.classifyProduct(item.name)
                     ItemRow(
                         key = nextItemKey,
                         name = item.name,
@@ -221,6 +230,7 @@ class PurchaseFormViewModel @Inject constructor(
                             ?.let { minor -> Money.formatInput(minor, scannedCurrency) }
                             .orEmpty(),
                         returnDate = item.returnBy ?: scanReturnDate,
+                        exchangeDate = item.exchangeBy ?: scanExchangeDate,
                         warrantyEndDate = item.warrantyEnd ?: scanWarrantyDate,
                         categoryName = item.categoryName ?: info.category.takeIf { it != "Other" },
                         suggestedWarrantyMonths = item.warrantyMonths ?: info.suggestedWarrantyMonths,
@@ -359,7 +369,7 @@ class PurchaseFormViewModel @Inject constructor(
 
     fun updateItem(key: Int, name: String, amountText: String) = update { current ->
         val info = if (name.trim().length >= 2) {
-            offlineLexiconRepository.classifyProduct(name, current.merchant)
+            offlineLexiconRepository.classifyProduct(name)
         } else {
             null
         }
@@ -391,6 +401,14 @@ class PurchaseFormViewModel @Inject constructor(
         current.copy(
             items = current.items.map {
                 if (it.key == key) it.copy(returnDate = returnDate) else it
+            },
+        )
+    }
+
+    fun updateItemExchange(key: Int, exchangeDate: LocalDate?) = update { current ->
+        current.copy(
+            items = current.items.map {
+                if (it.key == key) it.copy(exchangeDate = exchangeDate) else it
             },
         )
     }
@@ -480,6 +498,7 @@ class PurchaseFormViewModel @Inject constructor(
                         quantity = item.quantity,
                         totalMinor = parsedMinor,
                         unitPriceMinor = unitMinor,
+                        categoryName = item.categoryName,
                     )
                 }
 
@@ -540,6 +559,7 @@ class PurchaseFormViewModel @Inject constructor(
                         savedItems.forEachIndexed { index, savedItem ->
                             val row = filteredItems.getOrNull(index)
                             val itemReturn = row?.returnDate ?: current.returnDate
+                            val itemExchange = row?.exchangeDate ?: current.exchangeDate
                             val itemWarranty = row?.warrantyEndDate ?: current.warrantyEndDate
 
                             itemReturn?.let { due ->
@@ -551,7 +571,7 @@ class PurchaseFormViewModel @Inject constructor(
                                     purchaseItemId = savedItem.id,
                                 )
                             }
-                            current.exchangeDate?.let { due ->
+                            itemExchange?.let { due ->
                                 deadlineRepository.create(
                                     purchaseId = id,
                                     type = DeadlineType.EXCHANGE,
@@ -673,6 +693,24 @@ class PurchaseFormViewModel @Inject constructor(
         val existingWarranties = protectionRepository.observeWarranties(purchaseId).first()
         current.items.filter { it.name.isNotBlank() }.forEachIndexed { index, row ->
             val targetItemId = row.id.takeIf { it > 0L } ?: savedItems.getOrNull(index)?.id ?: return@forEachIndexed
+            val itemExchangeDeadline = existingDeadlines.firstOrNull {
+                it.purchaseItemId == targetItemId &&
+                    it.type == DeadlineType.EXCHANGE &&
+                    it.status == DeadlineStatus.ACTIVE
+            }
+            if (row.exchangeDate != null && row.exchangeDate != current.exchangeDate) {
+                if (itemExchangeDeadline == null) {
+                    deadlineRepository.create(
+                        purchaseId = purchaseId,
+                        type = DeadlineType.EXCHANGE,
+                        dueDate = row.exchangeDate,
+                        startDate = current.purchaseDate,
+                        purchaseItemId = targetItemId,
+                    )
+                } else if (itemExchangeDeadline.dueDate != row.exchangeDate) {
+                    deadlineRepository.update(itemExchangeDeadline.copy(dueDate = row.exchangeDate))
+                }
+            }
             val itemReturnDeadline = existingDeadlines.firstOrNull {
                 it.purchaseItemId == targetItemId &&
                     it.type == DeadlineType.RETURN &&

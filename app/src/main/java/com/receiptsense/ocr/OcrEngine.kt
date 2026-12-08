@@ -82,8 +82,21 @@ class OcrEngine @Inject constructor(
             }
         }
 
+        // A wide gap between two cells of one row is a column break, kept as two spaces so the
+        // parser never fuses a quantity or code with the price beside it ("5  500" is not 5,500).
         return bands
-            .map { band -> band.sortedBy { it.box.left }.joinToString(" ") { it.text }.trim() }
+            .map { band ->
+                val cells = band.sortedBy { it.box.left }
+                buildString {
+                    cells.forEachIndexed { index, cell ->
+                        if (index > 0) {
+                            val gap = cell.box.left - cells[index - 1].box.right
+                            append(if (gap > typical * 0.7f) "  " else " ")
+                        }
+                        append(cell.text)
+                    }
+                }.trim()
+            }
             .filter { it.isNotEmpty() }
     }
 

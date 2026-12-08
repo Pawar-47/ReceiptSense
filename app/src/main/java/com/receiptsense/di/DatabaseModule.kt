@@ -30,7 +30,7 @@ object DatabaseModule {
     fun provideDatabase(@ApplicationContext context: Context): ReceiptSenseDatabase =
         Room.databaseBuilder(context, ReceiptSenseDatabase::class.java, DATABASE_NAME)
             .addCallback(SeedCallback)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .build()
 
@@ -122,6 +122,14 @@ object DatabaseModule {
                     arrayOf<Any?>(newName, oldName),
                 )
             }
+            seedCanonicalCategories(db)
+        }
+    }
+
+    /** Version 4 keeps each product's own category, so one shop cannot rename what was bought. */
+    private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE purchase_items ADD COLUMN categoryName TEXT")
             seedCanonicalCategories(db)
         }
     }

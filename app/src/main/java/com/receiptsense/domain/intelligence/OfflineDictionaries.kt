@@ -18,15 +18,16 @@ object OfflineDictionaries {
         CategorySpec("Mobile Phones & Accessories", "smartphone", "#2563EB", 1),
         CategorySpec("Computer Hardware", "computer", "#4F46E5", 2),
         CategorySpec("Home Appliances", "kitchen", "#0891B2", 3),
-        CategorySpec("Furniture", "weekend", "#7C3AED", 4),
-        CategorySpec("Clothing & Accessories", "checkroom", "#D97706", 5),
-        CategorySpec("Groceries", "shopping_basket", "#059669", 6),
-        CategorySpec("Automotive", "directions_car", "#3B82F6", 7),
-        CategorySpec("Tools & Equipment", "handyman", "#10B981", 8),
-        CategorySpec("Health & Beauty", "spa", "#DB2777", 9),
-        CategorySpec("Sports & Outdoors", "fitness_center", "#EA580C", 10),
-        CategorySpec("Office & Stationery", "edit", "#6366F1", 11),
-        CategorySpec("Other", "category", "#64748B", 12),
+        CategorySpec("Kitchen Appliances", "kitchen", "#0E7490", 4),
+        CategorySpec("Furniture", "weekend", "#7C3AED", 5),
+        CategorySpec("Clothing & Accessories", "checkroom", "#D97706", 6),
+        CategorySpec("Groceries", "shopping_basket", "#059669", 7),
+        CategorySpec("Automotive", "directions_car", "#3B82F6", 8),
+        CategorySpec("Tools & Equipment", "handyman", "#10B981", 9),
+        CategorySpec("Health & Beauty", "spa", "#DB2777", 10),
+        CategorySpec("Sports & Outdoors", "fitness_center", "#EA580C", 11),
+        CategorySpec("Office & Stationery", "edit", "#6366F1", 12),
+        CategorySpec("Other", "category", "#64748B", 13),
     )
 
     /** Maps legacy category names stored in older vaults to canonical names. */
@@ -73,6 +74,9 @@ object OfflineDictionaries {
 
     /** Currency glyphs & text prefixes ordered longest-first to avoid partial matches. */
     val currencyMarkers: List<Pair<String, String>> = listOf(
+        "US$" to "USD",
+        "CA$" to "CAD",
+        "AU$" to "AUD",
         "NT$" to "TWD",
         "HK$" to "HKD",
         "SG$" to "SGD",
@@ -93,6 +97,7 @@ object OfflineDictionaries {
         "LKR" to "LKR",
         "BDT" to "BDT",
         "$" to "USD",
+        "₨" to "PKR",
         "€" to "EUR",
         "£" to "GBP",
         "₹" to "INR",
@@ -110,6 +115,12 @@ object OfflineDictionaries {
     )
 
     val monthFirstCurrencies: Set<String> = setOf("USD")
+
+    /** Currencies that print a bare "$" on their receipts; a "$" reads as the device's own one. */
+    val dollarCurrencies: Set<String> = setOf("USD", "CAD", "AUD", "NZD", "SGD", "HKD", "TWD", "MXN")
+
+    /** Currencies that print "Rs" or "₨"; a bare "Rs" reads as the device's own rupee unless it is PKR. */
+    val rupeeCurrencies: Set<String> = setOf("PKR", "INR", "LKR", "NPR", "MUR")
 
     val noReturnPhrases: List<String> = listOf(
         "no returns", "no return", "non-returnable", "non returnable",

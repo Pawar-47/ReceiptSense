@@ -377,6 +377,12 @@ fun OcrReviewScreen(
                                                     tone = PillTone.Warning,
                                                 )
                                             }
+                                            item.exchangeBy?.let { xEnd ->
+                                                StatusPill(
+                                                    text = "Exchange ${Dates.formatShort(xEnd)}",
+                                                    tone = PillTone.Accent,
+                                                )
+                                            }
                                         }
                                     }
                                 }

@@ -115,6 +115,8 @@ data class PurchaseItemEntity(
     val totalMinor: Long = 0,
     val notes: String = "",
     val position: Int = 0,
+    /** The category this product was classified into, kept per product. Null when unknown. */
+    val categoryName: String? = null,
 )
 
 /** A page of a scanned receipt. The original capture is always preserved untouched. */

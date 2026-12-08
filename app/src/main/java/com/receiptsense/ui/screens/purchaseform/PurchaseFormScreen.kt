@@ -357,6 +357,12 @@ fun PurchaseFormScreen(
                                             tone = PillTone.Warning,
                                         )
                                     }
+                                    item.exchangeDate?.let { x ->
+                                        StatusPill(
+                                            text = "Exchange ${Dates.formatShort(x)}",
+                                            tone = PillTone.Accent,
+                                        )
+                                    }
                                 }
                                 TextButton(
                                     onClick = {
@@ -387,6 +393,12 @@ fun PurchaseFormScreen(
                                     label = "Item return ends",
                                     date = item.returnDate,
                                     onDateChange = { viewModel.updateItemReturn(item.key, it) },
+                                    clearable = true,
+                                )
+                                DateField(
+                                    label = "Item exchange ends",
+                                    date = item.exchangeDate,
+                                    onDateChange = { viewModel.updateItemExchange(item.key, it) },
                                     clearable = true,
                                 )
                             }

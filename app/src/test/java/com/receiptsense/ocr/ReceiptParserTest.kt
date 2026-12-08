@@ -430,4 +430,149 @@ class ReceiptParserTest {
         assertEquals(LocalDate.of(2026, 12, 2), headphones.returnBy)
         assertTrue(parsed.categoryName in listOf("Electronics", "Computer Hardware"))
     }
+
+    // A shop sells many kinds of thing: each product is classified on its own name.
+    @Test
+    fun `each product is categorised on its own name, not the shop`() {
+        val text = """
+            HOME & APPLIANCE OUTLET
+            11/18/2026
+            Refrigerator 800.00
+            Laptop 1299.00
+            TOTAL 2099.00
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(2, parsed.items.size)
+        assertEquals("Kitchen Appliances", parsed.items[0].categoryName)
+        assertEquals("Computer Hardware", parsed.items[1].categoryName)
+    }
+
+    @Test
+    fun `a shop name never decides what a product is`() {
+        val suggestion = ReceiptParser.parse(
+            "APPLE STORE\n12/04/2026\nZzzqqq 12.00\nTOTAL 12.00",
+            "USD",
+        )
+        assertNull(suggestion.items.single().categoryName)
+    }
+
+    // The exact case reported: three products, three different warranty periods.
+    @Test
+    fun `each product keeps its own warranty period`() {
+        val text = """
+            HOME STORE
+            11/18/2026
+            Refrigerator 1200.00
+            6 months warranty
+            Microwave 200.00
+            2 years warranty
+            Sofa 900.00
+            1.5 years warranty
+            TOTAL 2300.00
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf(6, 24, 18), parsed.items.map { it.warrantyMonths })
+        assertEquals(LocalDate.of(2027, 5, 18), parsed.items[0].warrantyEnd)
+        assertEquals(LocalDate.of(2028, 11, 18), parsed.items[1].warrantyEnd)
+        assertEquals(LocalDate.of(2028, 5, 18), parsed.items[2].warrantyEnd)
+    }
+
+    @Test
+    fun `a block of policy lines is matched to the products one by one`() {
+        val text = """
+            APPLE STORE
+            12/04/2026
+            MacBook Air 1199.00
+            AirPods Pro 249.00
+            iPad 599.00
+            TOTAL 2047.00
+            Warranty: 2 years
+            Warranty: 1 year
+            Warranty: 6 months
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf(24, 12, 6), parsed.items.map { it.warrantyMonths })
+        assertNull(parsed.warrantyEnd)
+    }
+
+    @Test
+    fun `one policy for the whole receipt still covers every product`() {
+        val text = """
+            NORTHWIND
+            1/2/2026
+            Laptop 1299.00
+            Mouse 49.00
+            TOTAL 1348.00
+            Warranty: 1 year
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf(12, 12), parsed.items.map { it.warrantyMonths })
+        assertEquals(LocalDate.of(2027, 1, 2), parsed.warrantyEnd)
+    }
+
+    @Test
+    fun `each product keeps its own exchange window`() {
+        val text = """
+            FASHION HUB
+            12/01/2026
+            Jacket 90.00
+            Exchange within 14 days
+            Boots 120.00
+            Exchange within 30 days
+            TOTAL 210.00
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf(14, 30), parsed.items.map { it.exchangeDays })
+        assertEquals(LocalDate.of(2026, 12, 15), parsed.items[0].exchangeBy)
+        assertEquals(LocalDate.of(2026, 12, 31), parsed.items[1].exchangeBy)
+    }
+
+    @Test
+    fun `a total contradicted by its items is read back to them`() {
+        val text = """
+            SHOP
+            Keyboard 100.00
+            Mouse 50.00
+            TOTAL 1,500.00
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(15000L, parsed.totalMinor)
+        assertTrue(parsed.repaired.any { it.contains("150.00") })
+    }
+
+    @Test
+    fun `a column gap between digits is not a thousands separator`() {
+        assertEquals(50000L, ReceiptParser.parse("SHOP\nTOTAL 5 500", "USD").totalMinor)
+        assertEquals(5500000L, ReceiptParser.parse("SHOP\nTOTAL 55 000", "USD").totalMinor)
+    }
+
+    @Test
+    fun `letters inside a price are read as digits`() {
+        assertEquals(50000L, ReceiptParser.parse("SHOP\nTOTAL 5OO", "USD").totalMinor)
+        assertEquals(1500L, ReceiptParser.parse("SHOP\nTOTAL 1S.OO", "USD").totalMinor)
+    }
+
+    @Test
+    fun `a dollar sign never overrules the receipt currency`() {
+        assertEquals("CAD", ReceiptParser.parse("MAPLE STORE\nTOTAL $12.00", "CAD").currencyCode)
+        assertEquals("USD", ReceiptParser.parse("MAPLE STORE\nTOTAL $12.00", "USD").currencyCode)
+        assertEquals("PKR", ReceiptParser.parse("METRO\nTOTAL Rs. 500", "USD").currencyCode)
+        assertEquals("INR", ReceiptParser.parse("CROMA\nTOTAL ₹500", "USD").currencyCode)
+    }
+
+    @Test
+    fun `two identical products are two products`() {
+        val text = "SHOP\nCoffee 2.50\nCoffee 2.50\nTOTAL 5.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf("Coffee", "Coffee"), parsed.items.map { it.name })
+        assertEquals(500L, parsed.totalMinor)
+    }
+
+    @Test
+    fun `a compact date is read only beside a date label`() {
+        val labelled = ReceiptParser.parse("SHOP\nDate: 20261226\nTOTAL 10.00", "USD")
+        assertEquals(LocalDate.of(2026, 12, 26), labelled.date)
+        // An eight-digit reference is a reference, not a date.
+        assertNull(ReceiptParser.parse("SHOP\nRef: 20261226\nTOTAL 10.00", "USD").date)
+    }
 }
