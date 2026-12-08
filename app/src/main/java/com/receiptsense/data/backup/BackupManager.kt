@@ -40,10 +40,15 @@ import kotlinx.serialization.json.Json
 data class BackupSettings(
     val userName: String = "",
     val defaultCurrency: String = "USD",
+    val defaultReturnDays: Int = 30,
+    val defaultWarrantyMonths: Int = 12,
     val reminderOffsets: List<Int> = listOf(7, 3, 1, 0),
     val reminderHour: Int = 9,
     val reminderMinute: Int = 0,
     val themeMode: String = "SYSTEM",
+    val highContrast: Boolean = false,
+    val comfortableSpacing: Boolean = false,
+    val notificationsEnabled: Boolean = true,
 )
 
 /**
@@ -113,10 +118,15 @@ class BackupManager @Inject constructor(
                 settings = BackupSettings(
                     userName = settings.userName,
                     defaultCurrency = settings.defaultCurrency,
+                    defaultReturnDays = settings.defaultReturnDays,
+                    defaultWarrantyMonths = settings.defaultWarrantyMonths,
                     reminderOffsets = settings.reminderOffsets,
                     reminderHour = settings.reminderHour,
                     reminderMinute = settings.reminderMinute,
                     themeMode = settings.themeMode.name,
+                    highContrast = settings.highContrast,
+                    comfortableSpacing = settings.comfortableSpacing,
+                    notificationsEnabled = settings.notificationsEnabled,
                 ),
                 purchases = purchaseDao.getAll(),
                 items = purchaseDao.getAllItems(),
@@ -282,10 +292,15 @@ class BackupManager @Inject constructor(
                 it.copy(
                     userName = settings.userName,
                     defaultCurrency = settings.defaultCurrency,
+                    defaultReturnDays = settings.defaultReturnDays,
+                    defaultWarrantyMonths = settings.defaultWarrantyMonths,
                     reminderOffsets = settings.reminderOffsets,
                     reminderHour = settings.reminderHour,
                     reminderMinute = settings.reminderMinute,
                     themeMode = restoredTheme ?: it.themeMode,
+                    highContrast = settings.highContrast,
+                    comfortableSpacing = settings.comfortableSpacing,
+                    notificationsEnabled = settings.notificationsEnabled,
                 )
             }
 
