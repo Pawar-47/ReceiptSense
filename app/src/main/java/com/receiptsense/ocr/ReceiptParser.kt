@@ -198,6 +198,10 @@ object ReceiptParser {
         "tip", "gratuity", "rounding", "round off",
     )
 
+    /** Whole words only: "exchange" contains "change" and is a policy, not the cash section. */
+    private val paymentWordExact = wordRegexes(paymentWords)
+    private val discountWordExact = wordRegexes(discountWords)
+
     // --- lines that are never a product ------------------------------------------
 
     private val metaWords = wordRegexes(
@@ -687,8 +691,8 @@ object ReceiptParser {
             return if (containsAnyWord(lower, taxWords)) 1 else 2
         }
         if (containsAnyWord(lower, taxWords)) return 1
-        if (containsAny(lower, paymentWords)) return 1
-        if (containsAny(lower, discountWords)) return 1
+        if (containsAnyWord(lower, paymentWordExact)) return 1
+        if (containsAnyWord(lower, discountWordExact)) return 1
         return 0
     }
 
