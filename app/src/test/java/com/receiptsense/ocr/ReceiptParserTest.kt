@@ -522,7 +522,11 @@ class ReceiptParserTest {
             TOTAL 210.00
         """.trimIndent()
         val parsed = ReceiptParser.parse(text, "USD")
-        assertEquals(listOf(14, 30), parsed.items.map { it.exchangeDays })
+        assertEquals(2, parsed.items.size)
+        assertEquals("Jacket", parsed.items[0].name)
+        assertEquals("Boots", parsed.items[1].name)
+        assertEquals(14, parsed.items[0].exchangeDays ?: -1)
+        assertEquals(30, parsed.items[1].exchangeDays ?: -1)
         assertEquals(LocalDate.of(2026, 12, 15), parsed.items[0].exchangeBy)
         assertEquals(LocalDate.of(2026, 12, 31), parsed.items[1].exchangeBy)
     }
