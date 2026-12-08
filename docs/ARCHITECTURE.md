@@ -6,8 +6,8 @@ ReceiptSense is a native Android app for purchase lifecycle management: it keeps
 receipt, watches return windows and warranties, reminds you before a deadline closes, and keeps
 claims and repairs in one timeline. It is local-first — no account, no upload, no server.
 
-The interface is implemented in Kotlin and Jetpack Compose from the Google Stitch design handoff,
-which the app has now superseded: the handoff's own files are not part of this repository.
+The interface is implemented in Kotlin and Jetpack Compose, following the Google Stitch design
+handoff this app superseded: the handoff's own files are not part of this repository.
 
 ---
 
@@ -230,4 +230,5 @@ Entitlement is cached locally and never locks records away when it lapses.
 ## Repository layout
 
 - `app/` — the Android application.
-- `docs/` — privacy policy and Play data-safety notes.
+- `app/src/main/resources/offline_catalog.tsv` — the bundled product, brand and synonym catalog.
+- `docs/` — architecture, privacy policy and Play data-safety notes.

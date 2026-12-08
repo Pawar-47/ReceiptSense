@@ -67,5 +67,7 @@ the version bump and the Play checklist.
 ## Where things are
 
 - `app/` — the Android application, in `com.receiptsense`.
+- `app/src/main/resources/offline_catalog.tsv` — the bundled 4,300-entry product, brand and
+  synonym catalog the classifier and autocomplete read, with no network call.
 - `docs/ARCHITECTURE.md` — how it is put together and the decisions behind it.
 - `docs/PRIVACY_POLICY.md`, `docs/PLAY_DATA_SAFETY.md`, `docs/RELEASE.md` — publishing.
