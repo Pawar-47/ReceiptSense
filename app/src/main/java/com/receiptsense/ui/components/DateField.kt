@@ -1,19 +1,20 @@
 package com.receiptsense.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,20 +27,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.receiptsense.core.util.Dates
 import com.receiptsense.ui.icons.AppIcons
 import com.receiptsense.ui.theme.Dimens
+import com.receiptsense.ui.theme.LocalDarkTheme
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
 /**
- * A read-only date in the inset style of the other fields: a label above one line, a quiet
- * calendar glyph at its end and a small clear action when a date can be removed. Dates
- * round-trip through UTC midnight so the picked day never shifts with a timezone.
+ * A read-only date picker trigger matching FormField geometry, with full Dark/Light DatePickerDialog styling.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,7 +51,10 @@ fun DateField(
     clearable: Boolean = true,
 ) {
     var showPicker by remember { mutableStateOf(false) }
+    val isDark = LocalDarkTheme.current
+    val scheme = MaterialTheme.colorScheme
 
+    val highContrast = com.receiptsense.ui.theme.LocalHighContrast.current
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
@@ -60,15 +62,23 @@ fun DateField(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = scheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Surface(
             onClick = { showPicker = true },
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = RoundedCornerShape(18.dp),
+            color = scheme.surfaceContainer,
+            contentColor = scheme.onSurface,
+            border = if (highContrast || isDark) {
+                BorderStroke(
+                    if (highContrast) 1.25.dp else 0.75.dp,
+                    scheme.outlineVariant.copy(alpha = if (highContrast) 1f else 0.45f),
+                )
+            } else {
+                null
+            },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
@@ -82,17 +92,13 @@ fun DateField(
                 Text(
                     text = date?.let { Dates.format(it) } ?: placeholder,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (date == null) {
-                        MaterialTheme.colorScheme.outline
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
+                    color = if (date == null) scheme.outline else scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 if (clearable && date != null) {
-                    androidx.compose.material3.IconButton(
+                    IconButton(
                         onClick = { onDateChange(null) },
                         modifier = Modifier.size(48.dp),
                     ) {
@@ -100,7 +106,7 @@ fun DateField(
                             AppIcons.close,
                             contentDescription = "Clear $label",
                             modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = scheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -110,7 +116,7 @@ fun DateField(
                     modifier = Modifier
                         .padding(end = Dimens.gutterSm)
                         .size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = scheme.primary,
                 )
             }
         }
@@ -121,6 +127,7 @@ fun DateField(
         val pickerState = rememberDatePickerState(initialSelectedDateMillis = initial)
         DatePickerDialog(
             onDismissRequest = { showPicker = false },
+            colors = DatePickerDefaults.colors(containerColor = scheme.surfaceContainerLowest),
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -138,14 +145,17 @@ fun DateField(
                 TextButton(onClick = { showPicker = false }) { Text("Cancel") }
             },
         ) {
-            DatePicker(state = pickerState)
+            DatePicker(
+                state = pickerState,
+                colors = DatePickerDefaults.colors(containerColor = scheme.surfaceContainerLowest),
+            )
         }
     }
 }
 
-/** A short list of currencies people actually buy in; the full ISO set stays available. */
+/** Currencies commonly found on physical and digital receipts; supports full ISO formats underneath. */
 val CURRENCY_CHOICES = listOf(
-    "USD", "EUR", "GBP", "INR", "CAD", "AUD", "JPY", "SGD", "AED", "ZAR", "BRL", "MXN",
+    "USD", "EUR", "GBP", "PKR", "INR", "CAD", "AUD", "CHF", "AED", "SAR", "JPY", "SGD", "HKD", "NZD", "ZAR", "BRL", "MXN",
 )
 
 @Composable
@@ -159,6 +169,10 @@ fun LabelValueRow(label: String, value: String, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(text = value, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }

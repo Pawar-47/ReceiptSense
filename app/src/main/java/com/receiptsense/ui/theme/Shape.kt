@@ -4,15 +4,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
-/** Corner radii step down by 4–8dp inside a parent, per the design system. */
+/** Samsung One UI 9 concentric continuous-corner shape system. */
 val ReceiptSenseShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
-val CardShape = RoundedCornerShape(16.dp)
-val ControlShape = RoundedCornerShape(12.dp)
+val OneUiCardRadius = 26.dp
+val CardShape = RoundedCornerShape(26.dp)
+val ControlShape = RoundedCornerShape(18.dp)
 val PillShape = RoundedCornerShape(percent = 50)

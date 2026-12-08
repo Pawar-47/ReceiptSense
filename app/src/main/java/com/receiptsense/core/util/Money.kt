@@ -13,10 +13,18 @@ import kotlin.math.pow
  */
 object Money {
 
+    private val spacedGroupingRegex = Regex("""(?<=\d)[,\.]?\s+(?=\d{3}(?!\d))""")
+    private val trailingSlashDash = Regex("""/-+\s*$""")
+
     fun fractionDigits(currencyCode: String): Int {
         val currency = runCatching { Currency.getInstance(currencyCode) }.getOrNull() ?: return 2
         val digits = currency.defaultFractionDigits
         return if (digits < 0) 2 else digits
+    }
+
+    fun scaleFor(currencyCode: String): Long {
+        val digits = fractionDigits(currencyCode)
+        return 10.0.pow(digits).toLong()
     }
 
     fun format(amountMinor: Long, currencyCode: String, locale: Locale = Locale.getDefault()): String {
@@ -30,16 +38,30 @@ object Money {
     }
 
     /** Compact form used where space is tight: no decimals when the amount is whole. */
-    fun formatCompact(amountMinor: Long, currencyCode: String, locale: Locale = Locale.getDefault()): String =
-        format(amountMinor, currencyCode, locale)
+    fun formatCompact(amountMinor: Long, currencyCode: String, locale: Locale = Locale.getDefault()): String {
+        val formatted = format(amountMinor, currencyCode, locale)
+        val digits = fractionDigits(currencyCode)
+        return if (digits > 0) {
+            val scale = scaleFor(currencyCode)
+            if (amountMinor % scale == 0L) {
+                formatted.replace(Regex("""[.,]0{$digits}(?!\d)"""), "")
+            } else {
+                formatted
+            }
+        } else {
+            formatted
+        }
+    }
 
     /**
-     * Parses what a person might type — "1,299.00", "1299", "12,50" — into minor units.
-     * Returns null when the text cannot be read as a non-negative amount.
+     * Parses what a person might type — "8,500", "8, 500", "8,500/-", "1,299.00", "12,50" —
+     * into minor units for [currencyCode]. Returns null when negative or unreadable.
      */
     fun parseToMinor(input: String, currencyCode: String): Long? {
-        val trimmed = input.trim()
-        if (trimmed.contains('-')) return null
+        var trimmed = trailingSlashDash.replace(input.trim(), "").trim()
+        if (trimmed.startsWith('-')) return null
+        trimmed = spacedGroupingRegex.replace(trimmed, "")
+
         val digits = fractionDigits(currencyCode)
         val cleaned = trimmed.filter { it.isDigit() || it == '.' || it == ',' }
         if (cleaned.isEmpty()) return null
@@ -47,7 +69,7 @@ object Money {
         val lastSeparator = cleaned.indexOfLast { it == '.' || it == ',' }
         val wholePart: String
         val fractionPart: String
-        if (lastSeparator >= 0) {
+        if (lastSeparator >= 0 && digits > 0) {
             val after = cleaned.substring(lastSeparator + 1)
             val isDecimal = after.isNotEmpty() && after.length <= maxOf(digits, 2)
             if (isDecimal) {
@@ -58,7 +80,7 @@ object Money {
                 fractionPart = ""
             }
         } else {
-            wholePart = cleaned
+            wholePart = cleaned.replace(".", "").replace(",", "")
             fractionPart = ""
         }
 

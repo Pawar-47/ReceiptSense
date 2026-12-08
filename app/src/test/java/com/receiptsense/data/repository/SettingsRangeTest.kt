@@ -4,9 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * A stored setting is read back into range: a currency a lookup accepts, offsets that point
- * at a real day, a time of day that exists. A restored backup and a damaged file both carry
- * anything, and none of it may crash the app or point a reminder at a time that is not real.
+ * A stored setting is read back into range: a currency a lookup accepts, a return window and a
+ * warranty length that are real, offsets that point at a real day, a time of day that exists.
+ * A restored backup and a damaged file both carry anything, and none of it may crash the app or
+ * point a reminder at a time that is not real.
  */
 class SettingsRangeTest {
 
@@ -23,6 +24,18 @@ class SettingsRangeTest {
         assertEquals("USD", SettingsRange.currency("US"))
         assertEquals("USD", SettingsRange.currency("€"))
         assertEquals("USD", SettingsRange.currency("US1"))
+    }
+
+    @Test
+    fun `a return window and a warranty length are real`() {
+        assertEquals(30, SettingsRange.returnDays(null))
+        assertEquals(0, SettingsRange.returnDays(-5))
+        assertEquals(365, SettingsRange.returnDays(900))
+        assertEquals(14, SettingsRange.returnDays(14))
+        assertEquals(12, SettingsRange.warrantyMonths(null))
+        assertEquals(0, SettingsRange.warrantyMonths(-1))
+        assertEquals(120, SettingsRange.warrantyMonths(999))
+        assertEquals(24, SettingsRange.warrantyMonths(24))
     }
 
     @Test

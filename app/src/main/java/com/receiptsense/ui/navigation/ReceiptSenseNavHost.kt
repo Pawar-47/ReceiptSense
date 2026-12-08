@@ -1,5 +1,9 @@
 package com.receiptsense.ui.navigation
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
@@ -41,13 +45,51 @@ fun ReceiptSenseNavHost(
 ) {
     val openPurchase: (Long) -> Unit = { id -> navController.navigate(Routes.purchase(id)) }
     val openSettings: () -> Unit = { navController.navigate(Routes.SETTINGS) }
+    val openSearch: () -> Unit = { navController.navigate(Routes.SEARCH) }
     val openAddFlow: () -> Unit = { navController.navigate(Routes.addPurchase()) }
     val openPro: () -> Unit = { navController.navigate(Routes.PRO) }
+
+    val topLevelRoutes = setOf(
+        Routes.HOME,
+        Routes.PURCHASES,
+        Routes.DEADLINES,
+        Routes.CLAIMS,
+    )
 
     NavHost(
         navController = navController,
         startDestination = if (startOnboarding) Routes.ONBOARDING else Routes.HOME,
         modifier = modifier,
+        enterTransition = {
+            if (targetState.destination.route in topLevelRoutes &&
+                initialState.destination.route in topLevelRoutes
+            ) {
+                fadeIn(animationSpec = tween(180))
+            } else {
+                slideIntoContainer(
+                    AnimatedContentTransitionScope.SlideDirection.Start,
+                    animationSpec = tween(220),
+                ) + fadeIn(animationSpec = tween(180))
+            }
+        },
+        exitTransition = {
+            if (targetState.destination.route in topLevelRoutes &&
+                initialState.destination.route in topLevelRoutes
+            ) {
+                fadeOut(animationSpec = tween(150))
+            } else {
+                fadeOut(animationSpec = tween(160))
+            }
+        },
+        popEnterTransition = {
+            fadeIn(animationSpec = tween(180))
+        },
+        popExitTransition = {
+            slideOutOfContainer(
+                AnimatedContentTransitionScope.SlideDirection.End,
+                animationSpec = tween(200),
+            ) + fadeOut(animationSpec = tween(150))
+        },
     ) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(
@@ -67,6 +109,7 @@ fun ReceiptSenseNavHost(
                 onOpenDeadlines = onOpenDeadlines,
                 onOpenClaims = onOpenClaimsTab,
                 onOpenClaim = { id -> navController.navigate(Routes.claim(id)) },
+                onOpenSearch = openSearch,
                 onOpenSettings = openSettings,
             )
         }
@@ -75,6 +118,7 @@ fun ReceiptSenseNavHost(
             PurchasesScreen(
                 onOpenPurchase = openPurchase,
                 onAddPurchase = openAddFlow,
+                onOpenSearch = openSearch,
                 onOpenSettings = openSettings,
             )
         }
@@ -82,6 +126,7 @@ fun ReceiptSenseNavHost(
         composable(Routes.DEADLINES) {
             DeadlinesScreen(
                 onOpenPurchase = openPurchase,
+                onOpenSearch = openSearch,
                 onOpenSettings = openSettings,
             )
         }
@@ -90,11 +135,16 @@ fun ReceiptSenseNavHost(
             ClaimsScreen(
                 onOpenClaim = { id -> navController.navigate(Routes.claim(id)) },
                 onAddPurchase = openAddFlow,
+                onOpenSearch = openSearch,
+                onOpenSettings = openSettings,
             )
         }
 
         composable(Routes.SEARCH) {
-            SearchScreen(onOpenPurchase = openPurchase)
+            SearchScreen(
+                onBack = { navController.popBackStack() },
+                onOpenPurchase = openPurchase,
+            )
         }
 
         composable(

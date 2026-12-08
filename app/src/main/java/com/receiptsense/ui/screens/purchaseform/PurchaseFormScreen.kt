@@ -1,8 +1,14 @@
 package com.receiptsense.ui.screens.purchaseform
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,12 +25,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,21 +43,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.receiptsense.core.util.Dates
 import com.receiptsense.ui.components.CURRENCY_CHOICES
 import com.receiptsense.ui.components.DateField
 import com.receiptsense.ui.components.ElevatedCard
+import com.receiptsense.ui.components.ExpandableSection
 import com.receiptsense.ui.components.FormField
 import com.receiptsense.ui.components.IconBubble
+import com.receiptsense.ui.components.PillTone
 import com.receiptsense.ui.components.PrimaryButton
 import com.receiptsense.ui.components.ScreenHeader
 import com.receiptsense.ui.components.SecondaryButton
+import com.receiptsense.ui.components.StatusPill
 import com.receiptsense.ui.icons.AppIcons
 import com.receiptsense.ui.theme.Dimens
+import com.receiptsense.ui.theme.LocalDarkTheme
 import com.receiptsense.ui.theme.extended
+import java.time.LocalDate
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PurchaseFormScreen(
     onBack: () -> Unit,
@@ -59,6 +75,12 @@ fun PurchaseFormScreen(
     viewModel: PurchaseFormViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val hasOptionalFields = state.serialNumber.isNotBlank() ||
+        state.orderNumber.isNotBlank() ||
+        state.notes.isNotBlank() ||
+        state.exchangeDate != null
+    var showOptional by remember(state.isEditing) { mutableStateOf(hasOptionalFields) }
+    var expandedItemKey by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(state.savedId) {
         state.savedId?.let(onSaved)
@@ -67,10 +89,11 @@ fun PurchaseFormScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .imePadding(),
     ) {
         ScreenHeader(
-            title = if (state.isEditing) "Edit purchase" else "New purchase",
+            title = if (state.isEditing) "Edit purchase" else "Add purchase",
             onBack = onBack,
         )
 
@@ -83,7 +106,7 @@ fun PurchaseFormScreen(
         ) {
             if (state.error != null) {
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.fillMaxWidth(),
@@ -115,9 +138,10 @@ fun PurchaseFormScreen(
                 }
             }
 
-            ElevatedCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(Dimens.gutterLg)) {
+            // Core Purchase Details + Offline Catalog Autocomplete
+            ElevatedCard(contentPadding = PaddingValues(Dimens.gutterLg)) {
                 Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd)) {
-                    Text("What you bought", style = MaterialTheme.typography.titleMedium)
+                    Text("Purchase details", style = MaterialTheme.typography.titleMedium)
                     FormField(
                         label = "Product name",
                         value = state.title,
@@ -127,6 +151,36 @@ fun PurchaseFormScreen(
                             .fillMaxWidth()
                             .testTag("purchase_form_title"),
                     )
+
+                    if (state.productSuggestions.isNotEmpty() && !state.isEditing) {
+                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs)) {
+                            Text(
+                                text = "Offline catalog suggestions",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
+                            ) {
+                                state.productSuggestions.forEach { product ->
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = { viewModel.applyCatalogSuggestion(product) },
+                                        label = {
+                                            Text(
+                                                text = product.name,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     FormField(
                         label = "Store",
                         value = state.merchant,
@@ -164,99 +218,184 @@ fun PurchaseFormScreen(
                     CategoryPicker(
                         categories = state.categories,
                         selectedId = state.categoryId,
+                        autoSuggestedName = state.autoSuggestedCategoryName,
                         onSelect = viewModel::setCategory,
                     )
                 }
             }
 
-            ElevatedCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(Dimens.gutterLg)) {
-                Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd)) {
-                    Text("Protection", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Set these and ReceiptSense will remind you before each one closes.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    DateField(
-                        label = "Return window ends",
-                        date = state.returnDate,
-                        onDateChange = viewModel::setReturnDate,
-                        clearable = true,
-                    )
-                    DateField(
-                        label = "Warranty ends",
-                        date = state.warrantyEndDate,
-                        onDateChange = viewModel::setWarrantyEnd,
-                        clearable = true,
-                    )
-                }
-            }
-
-            ElevatedCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(Dimens.gutterLg)) {
-                Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd)) {
-                    Text("Item details", style = MaterialTheme.typography.titleMedium)
-                    FormField(
-                        label = "Serial number",
-                        value = state.serialNumber,
-                        onValueChange = viewModel::setSerial,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    FormField(
-                        label = "Order number",
-                        value = state.orderNumber,
-                        onValueChange = viewModel::setOrderNumber,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    FormField(
-                        label = "Notes",
-                        value = state.notes,
-                        onValueChange = viewModel::setNotes,
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 4,
-                    )
-                }
-            }
-
-            ElevatedCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(Dimens.gutterLg)) {
+            // Protection & Quick Duration Chips
+            ElevatedCard(contentPadding = PaddingValues(Dimens.gutterLg)) {
                 Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Items", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Add each line to track individually",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    state.items.forEach { item ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
-                            verticalAlignment = Alignment.Bottom,
-                        ) {
-                            FormField(
-                                label = "Item",
-                                value = item.name,
-                                onValueChange = { viewModel.updateItem(item.key, it, item.amountText) },
-                                modifier = Modifier.weight(1f),
-                            )
-                            FormField(
-                                label = "Price",
-                                value = item.amountText,
-                                onValueChange = { viewModel.updateItem(item.key, item.name, it) },
-                                keyboardType = KeyboardType.Decimal,
-                                modifier = Modifier.width(104.dp),
-                            )
-                            IconButton(onClick = { viewModel.removeItem(item.key) }) {
-                                Icon(AppIcons.delete, contentDescription = "Remove item")
+                        Text("Return & warranty", style = MaterialTheme.typography.titleMedium)
+                        state.suggestedWarrantyMonths?.let { months ->
+                            if (state.warrantyEndDate == null) {
+                                TextButton(
+                                    onClick = {
+                                        viewModel.setWarrantyEnd(state.purchaseDate.plusMonths(months.toLong()))
+                                    },
+                                ) {
+                                    Text(
+                                        text = if (months % 12 == 0) "Use ${months / 12}y warranty" else "Use ${months}m warranty",
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
                             }
                         }
                     }
+
+                    DateField(
+                        label = "Return window ends",
+                        date = state.returnDate,
+                        onDateChange = viewModel::setReturnDate,
+                        clearable = true,
+                    )
+                    QuickDayChips(
+                        selectedDate = state.returnDate,
+                        baseDate = state.purchaseDate,
+                        options = listOf(7, 14, 30, 60),
+                        onSelect = viewModel::setReturnDate,
+                    )
+
+                    DateField(
+                        label = "Warranty ends",
+                        date = state.warrantyEndDate,
+                        onDateChange = viewModel::setWarrantyEnd,
+                        clearable = true,
+                    )
+                    QuickMonthChips(
+                        selectedDate = state.warrantyEndDate,
+                        baseDate = state.purchaseDate,
+                        options = listOf(6, 12, 24, 36, 60),
+                        onSelect = viewModel::setWarrantyEnd,
+                    )
+                }
+            }
+
+            // Multi-item tracking with per-item Warranty & Return controls
+            ElevatedCard(contentPadding = PaddingValues(Dimens.gutterLg)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Items (${state.items.size})", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Each product can track its own return & warranty dates",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    state.items.forEachIndexed { index, item ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+                        }
+                        val isExpanded = expandedItemKey == item.key
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                FormField(
+                                    label = "Item",
+                                    value = item.name,
+                                    onValueChange = { viewModel.updateItem(item.key, it, item.amountText) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                FormField(
+                                    label = "Price",
+                                    value = item.amountText,
+                                    onValueChange = { viewModel.updateItem(item.key, item.name, it) },
+                                    keyboardType = KeyboardType.Decimal,
+                                    modifier = Modifier.width(100.dp),
+                                )
+                                IconButton(
+                                    onClick = { viewModel.removeItem(item.key) },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(AppIcons.delete, contentDescription = "Remove item")
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    item.categoryName?.let { cat ->
+                                        StatusPill(text = cat, tone = PillTone.Neutral)
+                                    }
+                                    item.warrantyEndDate?.let { w ->
+                                        StatusPill(
+                                            text = "Warranty ${Dates.formatShort(w)}",
+                                            tone = PillTone.Success,
+                                        )
+                                    }
+                                    item.returnDate?.let { r ->
+                                        StatusPill(
+                                            text = "Return ${Dates.formatShort(r)}",
+                                            tone = PillTone.Warning,
+                                        )
+                                    }
+                                }
+                                TextButton(
+                                    onClick = {
+                                        expandedItemKey = if (isExpanded) null else item.key
+                                    },
+                                ) {
+                                    Text(
+                                        text = if (isExpanded) "Hide dates" else "Item dates",
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+
+                            if (isExpanded) {
+                                DateField(
+                                    label = "Item warranty ends",
+                                    date = item.warrantyEndDate,
+                                    onDateChange = { viewModel.updateItemWarranty(item.key, it) },
+                                    clearable = true,
+                                )
+                                QuickMonthChips(
+                                    selectedDate = item.warrantyEndDate,
+                                    baseDate = state.purchaseDate,
+                                    options = listOf(6, 12, 24, 36),
+                                    onSelect = { viewModel.updateItemWarranty(item.key, it) },
+                                )
+                                DateField(
+                                    label = "Item return ends",
+                                    date = item.returnDate,
+                                    onDateChange = { viewModel.updateItemReturn(item.key, it) },
+                                    clearable = true,
+                                )
+                            }
+                        }
+                    }
+
                     FilledTonalButton(
                         onClick = viewModel::addItem,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.testTag("purchase_form_add_item"),
                     ) {
                         Icon(AppIcons.add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -266,8 +405,42 @@ fun PurchaseFormScreen(
                 }
             }
 
+            // Progressive Disclosure: Optional Details (Exchange, Serial, Order, Notes)
+            ExpandableSection(
+                title = "More details",
+                subtitle = "Exchange window, serial number, order ID, notes",
+                expanded = showOptional,
+                onToggle = { showOptional = !showOptional },
+            ) {
+                DateField(
+                    label = "Exchange window ends",
+                    date = state.exchangeDate,
+                    onDateChange = viewModel::setExchangeDate,
+                    clearable = true,
+                )
+                FormField(
+                    label = "Serial number",
+                    value = state.serialNumber,
+                    onValueChange = viewModel::setSerial,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FormField(
+                    label = "Order number",
+                    value = state.orderNumber,
+                    onValueChange = viewModel::setOrderNumber,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FormField(
+                    label = "Notes",
+                    value = state.notes,
+                    onValueChange = viewModel::setNotes,
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 4,
+                )
+            }
+
             if (state.duplicateOfId != null) {
-                ElevatedCard(contentPadding = androidx.compose.foundation.layout.PaddingValues(Dimens.gutterLg)) {
+                ElevatedCard(contentPadding = PaddingValues(Dimens.gutterLg)) {
                     Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd)) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
@@ -281,8 +454,7 @@ fun PurchaseFormScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs)) {
                                 Text("Already in your vault", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    text = "This looks like \"${state.duplicateTitle.orEmpty()}\". " +
-                                        "Nothing new has been saved yet.",
+                                    text = "Matches \"${state.duplicateTitle.orEmpty()}\". Nothing new has been saved yet.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -345,24 +517,75 @@ fun PurchaseFormScreen(
 }
 
 @Composable
+private fun QuickDayChips(
+    selectedDate: LocalDate?,
+    baseDate: LocalDate,
+    options: List<Int>,
+    onSelect: (LocalDate) -> Unit,
+) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
+    ) {
+        options.forEach { days ->
+            val target = baseDate.plusDays(days.toLong())
+            FilterChip(
+                selected = selectedDate == target,
+                onClick = { onSelect(target) },
+                label = { Text("${days}d", style = MaterialTheme.typography.labelMedium) },
+                shape = RoundedCornerShape(10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickMonthChips(
+    selectedDate: LocalDate?,
+    baseDate: LocalDate,
+    options: List<Int>,
+    onSelect: (LocalDate) -> Unit,
+) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
+    ) {
+        options.forEach { months ->
+            val target = baseDate.plusMonths(months.toLong())
+            val label = if (months % 12 == 0) "${months / 12}y" else "${months}m"
+            FilterChip(
+                selected = selectedDate == target,
+                onClick = { onSelect(target) },
+                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                shape = RoundedCornerShape(10.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun CurrencyPicker(currency: String, onCurrency: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    val isDark = LocalDarkTheme.current
+    val scheme = MaterialTheme.colorScheme
+
     Column(
-        modifier = Modifier.width(92.dp),
+        modifier = Modifier.width(96.dp),
         verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
     ) {
         Text(
             text = "Currency",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = scheme.onSurfaceVariant,
             maxLines = 1,
         )
         Box {
             Surface(
                 onClick = { expanded = true },
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(12.dp),
+                color = if (isDark) scheme.surfaceContainer else scheme.surfaceContainerLow,
+                contentColor = scheme.onSurface,
+                border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.6f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -375,10 +598,10 @@ private fun CurrencyPicker(currency: String, onCurrency: (String) -> Unit) {
                 ) {
                     Text(currency, style = MaterialTheme.typography.bodyMedium)
                     Icon(
-                        AppIcons.chevronRight,
+                        AppIcons.expandMore,
                         contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(16.dp),
+                        tint = scheme.onSurfaceVariant,
                     )
                 }
             }
@@ -401,22 +624,40 @@ private fun CurrencyPicker(currency: String, onCurrency: (String) -> Unit) {
 private fun CategoryPicker(
     categories: List<com.receiptsense.data.db.entity.CategoryEntity>,
     selectedId: Long?,
+    autoSuggestedName: String?,
     onSelect: (Long?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selected = categories.firstOrNull { it.id == selectedId }
+    val isDark = LocalDarkTheme.current
+    val scheme = MaterialTheme.colorScheme
+
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs)) {
-        Text(
-            "Category",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Category",
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant,
+            )
+            if (autoSuggestedName != null && selected?.name == autoSuggestedName) {
+                Text(
+                    text = "Auto-matched offline",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.primary,
+                )
+            }
+        }
         Box {
             Surface(
                 onClick = { expanded = true },
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(12.dp),
+                color = if (isDark) scheme.surfaceContainer else scheme.surfaceContainerLow,
+                contentColor = scheme.onSurface,
+                border = BorderStroke(0.75.dp, scheme.outlineVariant.copy(alpha = 0.6f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -428,10 +669,17 @@ private fun CategoryPicker(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        selected?.name ?: "No category",
+                        text = selected?.name ?: "No category",
                         style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Icon(AppIcons.chevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        AppIcons.expandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = scheme.onSurfaceVariant,
+                    )
                 }
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {

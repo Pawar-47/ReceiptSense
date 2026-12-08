@@ -6,10 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,11 +26,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -40,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,64 +57,101 @@ import com.receiptsense.core.util.Dates
 import com.receiptsense.data.db.entity.PurchaseWithItems
 import com.receiptsense.domain.model.DeadlineStatus
 import com.receiptsense.domain.model.DeadlineType
+import com.receiptsense.ui.components.CircularCheckButton
 import com.receiptsense.ui.components.DateField
 import com.receiptsense.ui.components.EmptyState
+import com.receiptsense.ui.components.FormField
+import com.receiptsense.ui.components.InsetGroup
+import com.receiptsense.ui.components.OneUiCollapsingHeader
 import com.receiptsense.ui.components.PillTone
 import com.receiptsense.ui.components.PrimaryButton
 import com.receiptsense.ui.components.RoundIconButton
 import com.receiptsense.ui.components.StatusPill
 import com.receiptsense.ui.components.deadlineTone
+import com.receiptsense.ui.components.oneUiCollapseProgress
 import com.receiptsense.ui.icons.AppIcons
 import com.receiptsense.ui.theme.Dimens
-import com.receiptsense.ui.theme.LocalDarkTheme
+import com.receiptsense.ui.theme.LocalHighContrast
 import com.receiptsense.ui.theme.extended
 import java.time.LocalDate
+
+private enum class UrgencyBucket { OVERDUE, WEEK, LATER }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeadlinesScreen(
     onOpenPurchase: (Long) -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     viewModel: DeadlinesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var urgencyFilter by remember { mutableStateOf<UrgencyBucket?>(null) }
+    val listState = rememberLazyListState()
+    val collapseProgress by remember {
+        derivedStateOf { listState.oneUiCollapseProgress() }
+    }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Dimens.pageMargin, vertical = Dimens.gutterSm),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Deadlines", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    text = if (state.activeCount == 1) "1 active deadline" else "${state.activeCount} active deadlines",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilledTonalButton(
-                    onClick = viewModel::openSheet,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("deadlines_new_button"),
-                ) {
-                    Icon(AppIcons.add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(Dimens.gutterXs))
-                    Text("New")
+    val allActive = remember(state.groups, state.statusTab) {
+        if (state.statusTab == DeadlinesViewModel.StatusTab.Active) {
+            state.groups.flatMap { it.items }
+        } else {
+            emptyList()
+        }
+    }
+    val overdueCount = remember(allActive) { allActive.count { it.days < 0 } }
+    val weekCount = remember(allActive) { allActive.count { it.days in 0..7 } }
+    val laterCount = remember(allActive) { allActive.count { it.days > 7 } }
+
+    val displayedGroups = remember(state.groups, state.statusTab, urgencyFilter) {
+        val bucket = urgencyFilter
+        if (state.statusTab != DeadlinesViewModel.StatusTab.Active || bucket == null) {
+            state.groups
+        } else {
+            state.groups.mapNotNull { group ->
+                val filteredItems = group.items.filter { item ->
+                    when (bucket) {
+                        UrgencyBucket.OVERDUE -> item.days < 0
+                        UrgencyBucket.WEEK -> item.days in 0..7
+                        UrgencyBucket.LATER -> item.days > 7
+                    }
                 }
-                RoundIconButton(
-                    icon = AppIcons.settings,
-                    label = "Settings",
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("deadlines_settings_button"),
-                )
+                if (filteredItems.isEmpty()) null else group.copy(items = filteredItems)
             }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        OneUiCollapsingHeader(
+            title = "Deadlines",
+            subtitle = if (state.activeCount == 1) "1 active deadline" else "${state.activeCount} active deadlines",
+            collapseProgress = collapseProgress,
+        ) {
+            FilledTonalButton(
+                onClick = viewModel::openSheet,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.testTag("deadlines_new_button"),
+            ) {
+                Icon(AppIcons.add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Dimens.gutterXs))
+                Text("New")
+            }
+            RoundIconButton(
+                icon = AppIcons.search,
+                label = "Search vault",
+                onClick = onOpenSearch,
+                modifier = Modifier.testTag("deadlines_search_button"),
+            )
+            RoundIconButton(
+                icon = AppIcons.settings,
+                label = "Settings",
+                onClick = onOpenSettings,
+                modifier = Modifier.testTag("deadlines_settings_button"),
+            )
         }
 
         SingleChoiceSegmentedButtonRow(
@@ -131,7 +167,10 @@ fun DeadlinesScreen(
                 }
                 SegmentedButton(
                     selected = state.statusTab == tab,
-                    onClick = { viewModel.setStatusTab(tab) },
+                    onClick = {
+                        urgencyFilter = null
+                        viewModel.setStatusTab(tab)
+                    },
                     shape = SegmentedButtonDefaults.itemShape(
                         index = index,
                         count = DeadlinesViewModel.StatusTab.entries.size,
@@ -144,35 +183,43 @@ fun DeadlinesScreen(
         }
 
         if (state.statusTab == DeadlinesViewModel.StatusTab.Active && state.groups.isNotEmpty()) {
-            val allActive = state.groups.flatMap { it.items }
-            val overdueCount = allActive.count { it.days < 0 }
-            val weekCount = allActive.count { it.days in 0..7 }
-            val laterCount = allActive.count { it.days > 7 }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Dimens.pageMargin, vertical = Dimens.gutterXs),
                 horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
             ) {
-                UrgencySummaryTile(
+                UrgencyFilterTile(
                     count = overdueCount,
                     label = "Overdue",
-                    container = if (overdueCount > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer,
+                    selected = urgencyFilter == UrgencyBucket.OVERDUE,
+                    container = if (overdueCount > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
                     content = if (overdueCount > 0) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = {
+                        urgencyFilter = if (urgencyFilter == UrgencyBucket.OVERDUE) null else UrgencyBucket.OVERDUE
+                    },
                     modifier = Modifier.weight(1f),
                 )
-                UrgencySummaryTile(
+                UrgencyFilterTile(
                     count = weekCount,
                     label = "Next 7 days",
-                    container = if (weekCount > 0) MaterialTheme.extended.warningContainer else MaterialTheme.colorScheme.surfaceContainer,
+                    selected = urgencyFilter == UrgencyBucket.WEEK,
+                    container = if (weekCount > 0) MaterialTheme.extended.warningContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
                     content = if (weekCount > 0) MaterialTheme.extended.onWarningContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = {
+                        urgencyFilter = if (urgencyFilter == UrgencyBucket.WEEK) null else UrgencyBucket.WEEK
+                    },
                     modifier = Modifier.weight(1f),
                 )
-                UrgencySummaryTile(
+                UrgencyFilterTile(
                     count = laterCount,
                     label = "Upcoming",
+                    selected = urgencyFilter == UrgencyBucket.LATER,
                     container = MaterialTheme.extended.successContainer,
                     content = MaterialTheme.extended.onSuccessContainer,
+                    onClick = {
+                        urgencyFilter = if (urgencyFilter == UrgencyBucket.LATER) null else UrgencyBucket.LATER
+                    },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -190,59 +237,85 @@ fun DeadlinesScreen(
                     selected = state.filter == option,
                     onClick = { viewModel.setFilter(option) },
                     label = { Text(option.label, maxLines = 1) },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier.testTag("deadlines_filter_${option.name.lowercase()}"),
                 )
             }
         }
 
-        if (state.groups.isEmpty() && !state.loading) {
+        if (displayedGroups.isEmpty() && !state.loading) {
             val isHandled = state.statusTab == DeadlinesViewModel.StatusTab.Handled
             EmptyState(
                 icon = AppIcons.deadlines,
-                illustrationRes = if (isHandled) null else R.drawable.img_vault_shield_1796579267878,
-                title = if (isHandled) "No handled deadlines" else "No deadlines to watch",
-                message = if (isHandled) {
-                    "Deadlines you mark as done move here so you can reopen or remove them later."
-                } else {
-                    "Add a purchase with a return window or warranty and it will show up here."
+                illustrationRes = if (isHandled || urgencyFilter != null) null else R.drawable.img_vault_shield_1796579267878,
+                title = when {
+                    urgencyFilter != null -> "None in this window"
+                    isHandled -> "No handled deadlines"
+                    else -> "No deadlines to watch"
                 },
-                actionLabel = if (isHandled) null else "Add a deadline",
-                onAction = if (isHandled) null else viewModel::openSheet,
+                message = when {
+                    urgencyFilter != null -> "Tap the summary card again or show all deadlines."
+                    isHandled -> "Deadlines you mark as done move here so you can reopen or remove them later."
+                    else -> "Add a purchase with a return window or warranty and it will show up here."
+                },
+                actionLabel = when {
+                    urgencyFilter != null -> "Show all"
+                    isHandled -> null
+                    else -> "Add a deadline"
+                },
+                onAction = when {
+                    urgencyFilter != null -> ({ urgencyFilter = null })
+                    isHandled -> null
+                    else -> viewModel::openSheet
+                },
             )
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     start = Dimens.pageMargin,
                     end = Dimens.pageMargin,
                     top = Dimens.gutterSm,
-                    bottom = 96.dp,
+                    bottom = 144.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+                verticalArrangement = Arrangement.spacedBy(Dimens.gutterLg),
             ) {
-                state.groups.forEach { group ->
-                    item(key = "header-${group.label}") {
-                        Text(
-                            text = group.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (group.overdue) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            modifier = Modifier.padding(top = Dimens.gutterXs),
-                        )
-                    }
-                    items(group.items, key = { it.deadline.id }) { item ->
-                        DeadlineRow(
-                            item = item,
-                            onClick = { onOpenPurchase(item.purchaseId) },
-                            onHandled = { viewModel.markHandled(item.deadline.id) },
-                            onReopen = { viewModel.reopen(item.deadline.id) },
-                            onSnooze = { days -> viewModel.snooze(item.deadline.id, days) },
-                            onDelete = { viewModel.deleteDeadline(item.deadline) },
-                        )
+                displayedGroups.forEach { group ->
+                    item(key = "group-${group.label}") {
+                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
+                            Text(
+                                text = group.label,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (group.overdue) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                            )
+                            InsetGroup {
+                                group.items.forEachIndexed { index, item ->
+                                    if (index > 0) {
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f),
+                                            modifier = Modifier.padding(start = 60.dp),
+                                        )
+                                    }
+                                    DeadlineRow(
+                                        item = item,
+                                        onClick = { onOpenPurchase(item.purchaseId) },
+                                        onHandled = { viewModel.markHandled(item.deadline.id) },
+                                        onReopen = { viewModel.reopen(item.deadline.id) },
+                                        onSnooze = { days -> viewModel.snooze(item.deadline.id, days) },
+                                        onDelete = { viewModel.deleteDeadline(item.deadline) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -262,21 +335,30 @@ fun DeadlinesScreen(
 }
 
 @Composable
-private fun UrgencySummaryTile(
+private fun UrgencyFilterTile(
     count: Int,
     label: String,
+    selected: Boolean,
     container: Color,
     content: Color,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val highContrast = LocalHighContrast.current
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
         color = container,
         contentColor = content,
+        border = when {
+            selected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            highContrast -> BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant)
+            else -> null
+        },
         modifier = modifier,
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
@@ -307,132 +389,110 @@ private fun DeadlineRow(
 ) {
     val isHandled = item.deadline.status == DeadlineStatus.HANDLED
     val tone = if (isHandled) PillTone.Neutral else deadlineTone(item.days)
-    val accentColor = when (tone) {
-        PillTone.Expired, PillTone.Urgent -> MaterialTheme.colorScheme.error
-        PillTone.Attention -> MaterialTheme.extended.attention
-        PillTone.Warning -> MaterialTheme.extended.warning
-        PillTone.Success -> MaterialTheme.extended.success
-        PillTone.Accent -> MaterialTheme.colorScheme.primary
-        PillTone.Neutral -> MaterialTheme.colorScheme.outlineVariant
-    }
     var menuExpanded by remember { mutableStateOf(false) }
-    val isDark = LocalDarkTheme.current
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(
-            0.5.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.6f else 0.35f),
-        ),
-        shadowElevation = if (isDark) 0.dp else 1.dp,
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min),
+                .padding(start = 6.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(accentColor),
+            CircularCheckButton(
+                checked = isHandled,
+                contentDescription = if (isHandled) "Reopen deadline" else "Mark handled",
+                onClick = if (isHandled) onReopen else onHandled,
             )
-            Row(
+
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = Dimens.gutterMd, top = Dimens.gutterMd, bottom = Dimens.gutterMd, end = Dimens.gutterXs),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                    .weight(1f)
+                    .padding(end = Dimens.gutterSm),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
-                ) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = listOf(
-                            item.merchant,
-                            item.deadline.type.label,
-                            Dates.format(item.deadline.dueDate),
-                        ).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.width(Dimens.gutterSm))
-                StatusPill(
-                    text = if (isHandled) "Handled" else Dates.countdown(item.deadline.dueDate),
-                    tone = tone,
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (isHandled) {
-                    IconButton(onClick = onReopen) {
-                        Icon(
-                            AppIcons.restore,
-                            contentDescription = "Reopen deadline",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                } else {
-                    IconButton(onClick = onHandled) {
-                        Icon(
-                            AppIcons.check,
-                            contentDescription = "Mark handled",
-                            tint = MaterialTheme.extended.success,
-                        )
-                    }
+                Text(
+                    text = listOf(
+                        item.merchant,
+                        item.deadline.type.label,
+                        Dates.formatShort(item.deadline.dueDate),
+                    ).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            StatusPill(
+                text = if (isHandled) "Handled" else Dates.countdownShort(item.deadline.dueDate),
+                tone = tone,
+            )
+
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(
+                        AppIcons.more,
+                        contentDescription = "Deadline actions",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                Box {
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(
-                            AppIcons.more,
-                            contentDescription = "Deadline actions",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                        if (!isHandled) {
-                            DropdownMenuItem(
-                                text = { Text("Snooze 3 days") },
-                                onClick = {
-                                    menuExpanded = false
-                                    onSnooze(3L)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Snooze 7 days") },
-                                onClick = {
-                                    menuExpanded = false
-                                    onSnooze(7L)
-                                },
-                            )
-                        } else {
-                            DropdownMenuItem(
-                                text = { Text("Reopen") },
-                                onClick = {
-                                    menuExpanded = false
-                                    onReopen()
-                                },
-                            )
-                        }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Open purchase") },
+                        onClick = {
+                            menuExpanded = false
+                            onClick()
+                        },
+                    )
+                    if (!isHandled) {
                         DropdownMenuItem(
-                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                            text = { Text("Snooze 3 days") },
                             onClick = {
                                 menuExpanded = false
-                                onDelete()
+                                onSnooze(3L)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Snooze 7 days") },
+                            onClick = {
+                                menuExpanded = false
+                                onSnooze(7L)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Mark handled") },
+                            onClick = {
+                                menuExpanded = false
+                                onHandled()
+                            },
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text("Reopen") },
+                            onClick = {
+                                menuExpanded = false
+                                onReopen()
                             },
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        },
+                    )
                 }
             }
         }
@@ -457,7 +517,12 @@ private fun NewDeadlineSheet(
     var itemMenu by remember { mutableStateOf(false) }
     var typeMenu by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -527,12 +592,12 @@ private fun NewDeadlineSheet(
                 clearable = false,
             )
 
-            OutlinedTextField(
+            FormField(
+                label = "Notes",
                 value = notes,
                 onValueChange = { notes = it },
-                label = { Text("Notes") },
+                placeholder = "Optional reminder detail",
                 modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
             )
 
             PrimaryButton(
@@ -571,7 +636,7 @@ private fun PickerRow(
         Box {
             Surface(
                 onClick = onExpand,
-                shape = MaterialTheme.shapes.medium,
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {

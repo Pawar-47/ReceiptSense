@@ -1,37 +1,46 @@
 package com.receiptsense.ui.screens.purchases
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,61 +48,84 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.receiptsense.R
 import com.receiptsense.core.util.Dates
+import com.receiptsense.data.db.entity.CategoryEntity
 import com.receiptsense.data.db.model.PurchaseSummary
 import com.receiptsense.ui.components.AmountText
 import com.receiptsense.ui.components.Avatar
 import com.receiptsense.ui.components.ElevatedCard
 import com.receiptsense.ui.components.EmptyState
+import com.receiptsense.ui.components.InsetGroup
 import com.receiptsense.ui.components.OemSearchBar
+import com.receiptsense.ui.components.OneUiCollapsingHeader
 import com.receiptsense.ui.components.PillTone
+import com.receiptsense.ui.components.PrimaryButton
 import com.receiptsense.ui.components.ProtectionProgressBar
 import com.receiptsense.ui.components.RoundIconButton
 import com.receiptsense.ui.components.StatusPill
 import com.receiptsense.ui.components.deadlineTone
 import com.receiptsense.ui.components.initialsOf
+import com.receiptsense.ui.components.oneUiCollapseProgress
 import com.receiptsense.ui.icons.AppIcons
 import com.receiptsense.ui.theme.Dimens
 import com.receiptsense.ui.theme.DollarAmountStyle
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PurchasesScreen(
     onOpenPurchase: (Long) -> Unit,
     onAddPurchase: () -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     viewModel: PurchasesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var filterSheetOpen by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val collapseProgress by remember {
+        derivedStateOf { listState.oneUiCollapseProgress() }
+    }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Dimens.pageMargin, vertical = Dimens.gutterSm),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    val activeCategory = remember(state.categories, state.filters.categoryId) {
+        state.categories.firstOrNull { it.id == state.filters.categoryId }
+    }
+    val hasSheetFilter = state.filters.categoryId != null ||
+        state.filters.sort != PurchasesViewModel.Sort.Newest
+
+    val countLabel = buildString {
+        append(
+            if (state.total == 1) "1 protected item" else "${state.total} protected items",
+        )
+        if (state.archivedCount > 0) {
+            append(" · ${state.archivedCount} archived")
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        OneUiCollapsingHeader(
+            title = "Vault",
+            subtitle = countLabel,
+            collapseProgress = collapseProgress,
         ) {
-            Column {
-                val countLabel = buildString {
-                    append(
-                        if (state.total == 1) "1 protected item" else "${state.total} protected items",
-                    )
-                    if (state.archivedCount > 0) {
-                        append(" · ${state.archivedCount} archived")
-                    }
-                }
-                Text(
-                    text = "Purchases",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = countLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            RoundIconButton(
+                icon = AppIcons.search,
+                label = "Global search",
+                onClick = onOpenSearch,
+                modifier = Modifier.testTag("purchases_global_search_button"),
+            )
+            RoundIconButton(
+                icon = AppIcons.tune,
+                label = "Filter and sort",
+                onClick = { filterSheetOpen = true },
+                tint = if (hasSheetFilter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                container = if (hasSheetFilter) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+                modifier = Modifier.testTag("purchases_sort_button"),
+            )
             RoundIconButton(
                 icon = AppIcons.settings,
                 label = "Settings",
@@ -105,40 +137,21 @@ fun PurchasesScreen(
         OemSearchBar(
             value = state.filters.query,
             onValueChange = viewModel::setQuery,
-            placeholder = "Search product, store, or serial…",
+            placeholder = "Filter vault by product, store, or serial…",
             inputTestTag = "purchases_search_input",
             clearTestTag = "purchases_search_clear",
             modifier = Modifier.padding(horizontal = Dimens.pageMargin, vertical = Dimens.gutterXs),
         )
 
-        StatusFilterChips(
-            selected = state.filters.status,
+        UnifiedFilterBar(
+            selectedStatus = state.filters.status,
             archivedCount = state.archivedCount,
-            onSelect = viewModel::setStatusFilter,
+            activeCategory = activeCategory,
+            sort = state.filters.sort,
+            onSelectStatus = viewModel::setStatusFilter,
+            onClearCategory = { viewModel.setCategory(null) },
+            onOpenFilterSheet = { filterSheetOpen = true },
         )
-
-        if (state.categories.isNotEmpty()) {
-            CategoryChips(
-                categories = state.categories,
-                selectedId = state.filters.categoryId,
-                onSelect = viewModel::setCategory,
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Dimens.pageMargin, vertical = Dimens.gutterXs),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (state.rows.size == 1) "Showing 1 purchase" else "Showing ${state.rows.size} purchases",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            SortMenu(sort = state.filters.sort, onSort = viewModel::setSort)
-        }
 
         if (state.rows.isEmpty() && !state.loading) {
             if (state.total == 0 && state.archivedCount == 0) {
@@ -162,12 +175,16 @@ fun PurchasesScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     start = Dimens.pageMargin,
                     end = Dimens.pageMargin,
                     top = Dimens.gutterXs,
-                    bottom = 96.dp,
+                    bottom = 144.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
             ) {
@@ -181,123 +198,216 @@ fun PurchasesScreen(
             }
         }
     }
+
+    if (filterSheetOpen) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        VaultFilterSheet(
+            categories = state.categories,
+            selectedCategoryId = state.filters.categoryId,
+            selectedSort = state.filters.sort,
+            onSelectCategory = viewModel::setCategory,
+            onSelectSort = viewModel::setSort,
+            onClearAll = viewModel::clearFilters,
+            onDismiss = { filterSheetOpen = false },
+            sheetState = sheetState,
+        )
+    }
 }
 
 @Composable
-private fun StatusFilterChips(
-    selected: PurchasesViewModel.StatusFilter,
+private fun UnifiedFilterBar(
+    selectedStatus: PurchasesViewModel.StatusFilter,
     archivedCount: Int,
-    onSelect: (PurchasesViewModel.StatusFilter) -> Unit,
+    activeCategory: CategoryEntity?,
+    sort: PurchasesViewModel.Sort,
+    onSelectStatus: (PurchasesViewModel.StatusFilter) -> Unit,
+    onClearCategory: () -> Unit,
+    onOpenFilterSheet: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(start = Dimens.pageMargin, end = Dimens.pageMargin, top = Dimens.gutterXs),
+            .padding(horizontal = Dimens.pageMargin, vertical = Dimens.gutterXs),
         horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         PurchasesViewModel.StatusFilter.entries.forEach { option ->
-            if (option == PurchasesViewModel.StatusFilter.Archived && archivedCount == 0 && selected != option) {
+            if (option == PurchasesViewModel.StatusFilter.Archived && archivedCount == 0 && selectedStatus != option) {
                 return@forEach
             }
-            val label = if (option == PurchasesViewModel.StatusFilter.Archived && archivedCount > 0) {
-                "Archived ($archivedCount)"
-            } else {
-                option.label
+            val label = when {
+                option == PurchasesViewModel.StatusFilter.Active -> "All"
+                option == PurchasesViewModel.StatusFilter.Archived && archivedCount > 0 ->
+                    "Archived ($archivedCount)"
+                else -> option.label
             }
             FilterChip(
-                selected = selected == option,
-                onClick = { onSelect(option) },
+                selected = selectedStatus == option,
+                onClick = { onSelectStatus(option) },
                 label = { Text(label, maxLines = 1) },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(50),
                 modifier = Modifier.testTag("purchases_status_${option.name.lowercase()}"),
             )
         }
-    }
-}
 
-@Composable
-private fun CategoryChips(
-    categories: List<com.receiptsense.data.db.entity.CategoryEntity>,
-    selectedId: Long?,
-    onSelect: (Long?) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = Dimens.pageMargin),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
-    ) {
-        FilterChip(
-            selected = selectedId == null,
-            onClick = { onSelect(null) },
-            label = { Text("All categories", maxLines = 1) },
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.testTag("purchases_category_all"),
-        )
-        categories.forEach { category ->
+        if (activeCategory != null) {
             FilterChip(
-                selected = selectedId == category.id,
-                onClick = { onSelect(if (selectedId == category.id) null else category.id) },
-                label = { Text(category.name, maxLines = 1) },
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.testTag("purchases_category_${category.id}"),
+                selected = true,
+                onClick = onClearCategory,
+                label = { Text(activeCategory.name, maxLines = 1) },
+                trailingIcon = {
+                    Icon(AppIcons.close, contentDescription = "Clear category", modifier = Modifier.size(16.dp))
+                },
+                shape = RoundedCornerShape(50),
+            )
+        }
+
+        if (sort != PurchasesViewModel.Sort.Newest) {
+            FilterChip(
+                selected = true,
+                onClick = onOpenFilterSheet,
+                label = {
+                    Text(
+                        text = when (sort) {
+                            PurchasesViewModel.Sort.Newest -> "Newest"
+                            PurchasesViewModel.Sort.HighestValue -> "Highest value"
+                            PurchasesViewModel.Sort.ExpiringSoon -> "Expiring soon"
+                        },
+                        maxLines = 1,
+                    )
+                },
+                shape = RoundedCornerShape(50),
             )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun SortMenu(sort: PurchasesViewModel.Sort, onSort: (PurchasesViewModel.Sort) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        Surface(
-            onClick = { expanded = true },
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+private fun VaultFilterSheet(
+    categories: List<CategoryEntity>,
+    selectedCategoryId: Long?,
+    selectedSort: PurchasesViewModel.Sort,
+    onSelectCategory: (Long?) -> Unit,
+    onSelectSort: (PurchasesViewModel.Sort) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit,
+    sheetState: androidx.compose.material3.SheetState,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    ) {
+        Column(
             modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("purchases_sort_button"),
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Dimens.gutterXl, vertical = Dimens.gutterMd),
+            verticalArrangement = Arrangement.spacedBy(Dimens.gutterLg),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(AppIcons.schedule, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text(
-                    text = when (sort) {
-                        PurchasesViewModel.Sort.Newest -> "Newest first"
-                        PurchasesViewModel.Sort.HighestValue -> "Highest value"
-                        PurchasesViewModel.Sort.ExpiringSoon -> "Expiring soon"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            PurchasesViewModel.Sort.entries.forEach { option ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            when (option) {
-                                PurchasesViewModel.Sort.Newest -> "Newest first"
-                                PurchasesViewModel.Sort.HighestValue -> "Highest value"
-                                PurchasesViewModel.Sort.ExpiringSoon -> "Expiring soon"
-                            },
-                        )
-                    },
+                Text("Sort & filter", style = MaterialTheme.typography.headlineSmall)
+                TextButton(
                     onClick = {
-                        onSort(option)
-                        expanded = false
+                        onClearAll()
+                        onDismiss()
                     },
-                )
+                ) {
+                    Text("Reset")
+                }
             }
+
+            Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
+                Text(
+                    text = "Sort order",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                InsetGroup {
+                    PurchasesViewModel.Sort.entries.forEachIndexed { index, option ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                modifier = Modifier.padding(start = Dimens.gutterLg),
+                            )
+                        }
+                        val label = when (option) {
+                            PurchasesViewModel.Sort.Newest -> "Newest first"
+                            PurchasesViewModel.Sort.HighestValue -> "Highest value"
+                            PurchasesViewModel.Sort.ExpiringSoon -> "Expiring soon"
+                        }
+                        Surface(
+                            onClick = { onSelectSort(option) },
+                            color = Color.Transparent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("purchases_sort_${option.name.lowercase()}"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Dimens.gutterLg, vertical = Dimens.gutterSm),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(label, style = MaterialTheme.typography.bodyLarge)
+                                RadioButton(
+                                    selected = selectedSort == option,
+                                    onClick = { onSelectSort(option) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (categories.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
+                    Text(
+                        text = "Category",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
+                    ) {
+                        FilterChip(
+                            selected = selectedCategoryId == null,
+                            onClick = { onSelectCategory(null) },
+                            label = { Text("All categories", maxLines = 1) },
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.testTag("purchases_category_all"),
+                        )
+                        categories.forEach { category ->
+                            FilterChip(
+                                selected = selectedCategoryId == category.id,
+                                onClick = {
+                                    onSelectCategory(if (selectedCategoryId == category.id) null else category.id)
+                                },
+                                label = { Text(category.name, maxLines = 1) },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.testTag("purchases_category_${category.id}"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            PrimaryButton(
+                label = "Done",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(Dimens.gutterMd))
         }
     }
 }
@@ -311,6 +421,9 @@ private fun PurchaseCard(
     val purchase = row.purchase
     val returnDue = row.nextReturnDue
     val returnDays = returnDue?.let { ChronoUnit.DAYS.between(today, it) }
+    val showReturnPill = returnDue != null && returnDays != null && returnDays >= 0
+    val hasWarrantyInfo = row.warrantyEnd != null
+    val hasFooterPills = purchase.isArchived || row.openClaims > 0 || hasWarrantyInfo || showReturnPill
 
     ElevatedCard(onClick = onClick) {
         Row(
@@ -374,65 +487,49 @@ private fun PurchaseCard(
             )
         }
 
-        Spacer(Modifier.height(Dimens.gutterMd))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        Spacer(Modifier.height(Dimens.gutterSm))
+        if (hasFooterPills) {
+            Spacer(Modifier.height(Dimens.gutterMd))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                when {
+                    purchase.isArchived -> StatusPill(
+                        text = "Archived",
+                        tone = PillTone.Neutral,
+                        icon = AppIcons.archive,
+                    )
+                    row.openClaims > 0 -> StatusPill(
+                        text = if (row.openClaims == 1) "1 open claim" else "${row.openClaims} open claims",
+                        tone = PillTone.Warning,
+                        icon = AppIcons.claims,
+                    )
+                    row.warrantyEnd != null && row.warrantyEnd.isBefore(today) -> StatusPill(
+                        text = "Warranty ended",
+                        tone = PillTone.Neutral,
+                        icon = AppIcons.verified,
+                    )
+                    row.warrantyEnd != null -> StatusPill(
+                        text = "Warranty to ${Dates.formatShort(row.warrantyEnd)}",
+                        tone = PillTone.Success,
+                        icon = AppIcons.verified,
+                    )
+                    else -> Spacer(Modifier.width(1.dp))
+                }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            when {
-                purchase.isArchived -> StatusPill(
-                    text = "Archived",
-                    tone = PillTone.Neutral,
-                    icon = AppIcons.archive,
-                )
-                row.openClaims > 0 -> StatusPill(
-                    text = if (row.openClaims == 1) "1 open claim" else "${row.openClaims} open claims",
-                    tone = PillTone.Warning,
-                    icon = AppIcons.claims,
-                )
-                row.warrantyEnd != null && row.warrantyEnd.isBefore(today) -> StatusPill(
-                    text = "Warranty ended",
-                    tone = PillTone.Neutral,
-                    icon = AppIcons.verified,
-                )
-                row.warrantyEnd != null -> StatusPill(
-                    text = "Warranty to ${Dates.formatShort(row.warrantyEnd)}",
-                    tone = PillTone.Success,
-                    icon = AppIcons.verified,
-                )
-                else -> Text(
-                    text = "Receipt saved",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (showReturnPill && returnDue != null && returnDays != null) {
+                    if (returnDays <= 7) {
+                        StatusPill(text = "Return ${Dates.countdown(returnDue)}", tone = PillTone.Warning)
+                    } else {
+                        Text(
+                            text = "Return ${Dates.countdown(returnDue)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
-
-            ReturnWindowLabel(due = returnDue, days = returnDays)
         }
-    }
-}
-
-@Composable
-private fun ReturnWindowLabel(due: LocalDate?, days: Long?) {
-    if (due == null || days == null || days < 0) {
-        Text(
-            text = "Return closed",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.outline,
-        )
-        return
-    }
-    if (days <= 7) {
-        StatusPill(text = "Return ${Dates.countdown(due)}", tone = PillTone.Warning)
-    } else {
-        Text(
-            text = "Return ${Dates.countdown(due)}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }

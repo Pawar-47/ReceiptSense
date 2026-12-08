@@ -96,14 +96,41 @@ val MaterialTheme.extended: ExtendedColors
 @Composable
 fun ReceiptSenseTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    highContrast: Boolean = false,
+    comfortableMode: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val baseScheme = if (darkTheme) DarkScheme else LightScheme
+    val colorScheme = if (!highContrast) {
+        baseScheme
+    } else if (darkTheme) {
+        baseScheme.copy(
+            onSurfaceVariant = Color(0xFFDDE2EE),
+            outline = Color(0xFFB4BED4),
+            outlineVariant = Color(0xFF6B738A),
+            background = Color(0xFF000000),
+            surface = Color(0xFF000000),
+            surfaceContainerLowest = Color(0xFF121216),
+        )
+    } else {
+        baseScheme.copy(
+            onSurfaceVariant = Color(0xFF282E3B),
+            outline = Color(0xFF475066),
+            outlineVariant = Color(0xFF8C94A8),
+            background = Color(0xFFF5F5F8),
+            surface = Color(0xFFF5F5F8),
+            surfaceContainerLowest = Color(0xFFFFFFFF),
+        )
+    }
+
     CompositionLocalProvider(
         LocalExtendedColors provides if (darkTheme) DarkExtendedColors else LightExtendedColors,
         LocalDarkTheme provides darkTheme,
+        LocalHighContrast provides highContrast,
+        LocalComfortableMode provides comfortableMode,
     ) {
         MaterialTheme(
-            colorScheme = if (darkTheme) DarkScheme else LightScheme,
+            colorScheme = colorScheme,
             typography = ReceiptSenseTypography,
             shapes = ReceiptSenseShapes,
             content = content,

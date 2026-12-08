@@ -1,18 +1,20 @@
 package com.receiptsense.ocr
 
+import com.receiptsense.core.util.Money as MoneyUtil
+import com.receiptsense.domain.intelligence.OfflineClassifier
+import com.receiptsense.domain.intelligence.OfflineDictionaries
 import java.text.Normalizer
 import java.time.LocalDate
 import java.util.Locale
+import kotlin.math.pow
 
 /**
- * Turns OCR text into *suggestions*. Every field is optional and the review screen shows
- * them as editable proposals; nothing here ever overwrites something the person typed.
+ * Turns OCR text into *suggestions*. Every field is optional and editable; nothing here ever
+ * overwrites something the person explicitly entered.
  *
- * A receipt is a document with a structure, and this parser reads that structure instead
- * of matching fixed field names: a line is a date, an amount, a store number, an address,
- * a policy sentence, a summary line or a product, and which one it is comes from its
- * shape and its neighbours. That is why "Store #108" is not a product and "Austin TX" is
- * not an item, and why "Item", "Product", "Description" and "Goods" all name a product.
+ * Uses structural line analysis paired with 100%-offline product, brand, synonym, currency,
+ * date, and policy dictionaries to extract multi-item purchases, per-item warranty/return terms,
+ * exchange windows, and automatic product categories without any network calls.
  */
 object ReceiptParser {
 
@@ -21,6 +23,13 @@ object ReceiptParser {
         val name: String,
         val quantity: Int? = null,
         val totalMinor: Long? = null,
+        val warrantyMonths: Int? = null,
+        val warrantyEnd: LocalDate? = null,
+        val returnDays: Int? = null,
+        val returnBy: LocalDate? = null,
+        val categoryName: String? = null,
+        val subcategory: String? = null,
+        val brand: String? = null,
     )
 
     data class Suggestion(
@@ -38,17 +47,18 @@ object ReceiptParser {
         val returnBy: LocalDate? = null,
         val warrantyEnd: LocalDate? = null,
         val items: List<Item> = emptyList(),
+        val exchangeBy: LocalDate? = null,
+        val noReturns: Boolean = false,
+        val exchangeOnly: Boolean = false,
+        val policySummary: String? = null,
+        val categoryName: String? = null,
+        val subcategory: String? = null,
     )
 
-    /** A single purchase is never worth more than a million in its own currency. */
-    private const val MAX_AMOUNT_MINOR = 100_000_000L
     private const val MAX_ITEMS = 30
     private const val MERCHANT_SEARCH_LINES = 14
 
-    /** Currencies whose everyday writing puts the month first; everything else is day-first. */
-    private val monthFirstCurrencies = setOf("USD")
-
-    // --- text --------------------------------------------------------------------
+    // --- text normalization ------------------------------------------------------
 
     private val diacritics = Regex("\\p{M}+")
     private val whitespace = Regex("\\s+")
@@ -57,25 +67,34 @@ object ReceiptParser {
     private val quantityLabel = Regex("""\bqty\s*[:.]?\s*(\d{1,3})\b""", RegexOption.IGNORE_CASE)
     private val trailingQuantity = Regex("""(?:^|\s)(\d{1,4})\s*$""")
 
-    /** A space between digit groups is a thousands separator: "1 234,56" is one number. */
+    /** Fixes spaced thousands OCR noise like "8, 500" -> "8,500" or "1 234.56" -> "1234.56". */
+    private val commaSpacedGrouping = Regex("""(?<=\d),\s+(?=\d{3}(?!\d))""")
+    private val dotSpacedGrouping = Regex("""(?<=\d)\.\s+(?=\d{3}(?!\d))""")
     private val digitGrouping = Regex("""(?<=\d)[ \u00A0](?=\d{3}(?!\d))""")
 
-    /** Anything that could be a number: an amount, a quantity, a store number or a year. */
-    private val numberToken = Regex("""\d[\d.,'’]*\d|\d""")
+    /** Numeric money token optionally followed by "/-" (common in PKR/INR receipts). */
+    private val numberToken = Regex("""\d[\d.,'’]*(?:/-)?\d|\d+(?:/-)""")
+
+    /** Trailing gap-separated bare integer for receipts omitting ".00" (e.g., "Router   8,500"). */
+    private val trailingBareAmount = Regex("""(?:\s{2,}|[.·•]{2,}|\t)\s*([0-9][0-9,]{1,9})(?:/-)?\s*$""")
 
     // --- dates -------------------------------------------------------------------
 
     private val isoDate = Regex("""(?:^|[^\d])(\d{4})[/.\-](\d{1,2})[/.\-](\d{1,2})(?!\d)""")
     private val numericDate = Regex("""(?:^|[^\d])(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}|\d{2})(?!\d)""")
 
-    // The day and the year must be separated by something: "MAY 2026" is a month and a
-    // year, not the twentieth of May.
-    private val dayBeforeMonthName =
-        Regex("""(?:^|[^\d])(\d{1,2})[\s.,\-/]+([A-Za-z]{3,10})\.?[\s.,\-/]+(\d{4}|\d{2})(?!\d)""")
-    private val monthNameBeforeDay =
-        Regex("""(?:^|[^\d])([A-Za-z]{3,10})\.?[\s.,\-/]+(\d{1,2})[\s.,\-/]+(\d{4}|\d{2})(?!\d)""")
+    // Matches "26 December 2026", "26th Dec 2026", "26-Dec-2026"
+    private val dayBeforeMonthName = Regex(
+        """(?:^|[^\d])(\d{1,2})(?:st|nd|rd|th)?[\s.,\-/]+([A-Za-z]{3,10})\.?[\s.,\-/]+(\d{4}|\d{2})(?!\d)""",
+        RegexOption.IGNORE_CASE,
+    )
 
-    /** Month names in the Latin-script languages the on-device model can actually read. */
+    // Matches "December 26, 2026", "Dec 26th 2026", "Dec. 4, 2026"
+    private val monthNameBeforeDay = Regex(
+        """(?:^|[^\d])([A-Za-z]{3,10})\.?[\s.,\-/]+(\d{1,2})(?:st|nd|rd|th)?[\s.,\-/]+(\d{4}|\d{2})(?!\d)""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val monthNames: Map<String, Int> = buildMap {
         listOf(
             1 to listOf("jan", "january", "janvier", "januar", "enero", "gennaio", "janeiro", "januari"),
@@ -93,9 +112,8 @@ object ReceiptParser {
         ).forEach { (month, names) -> names.forEach { put(it, month) } }
     }
 
-    // --- money -------------------------------------------------------------------
+    // --- money & currencies ------------------------------------------------------
 
-    /** A glyph in front of or behind a number means that the number is money. */
     private val currencyGlyphs = "R\$€£₹¥₩₽₺₪฿₱₦₴₸₫\$"
 
     private val currencyCodes = listOf(
@@ -105,22 +123,20 @@ object ReceiptParser {
         "PHP", "VND", "ILS", "EGP", "NGN", "PKR", "LKR", "BDT", "UAH", "KZT",
     )
 
-    /** Printed in upper case on receipts, so only upper case is read: no "try it" is TRY. */
     private val currencyCodeRegex = Regex("""\b(?:${currencyCodes.joinToString("|")})\b""")
-
-    /** Longest first, so "R$" reads as Brazil instead of as a plain dollar. */
-    private val currencyGlyphList = listOf(
-        "R$" to "BRL", "$" to "USD", "€" to "EUR", "£" to "GBP", "₹" to "INR", "¥" to "JPY",
-        "₩" to "KRW", "₽" to "RUB", "₺" to "TRY", "₪" to "ILS", "฿" to "THB", "₱" to "PHP",
-        "₦" to "NGN", "₴" to "UAH", "₸" to "KZT", "₫" to "VND",
+    private val currencyPrefixNearNumber = Regex(
+        """(?i)(?:Rs\.?|PKR|INR|CHF|AED|SAR|QAR|KWD|LKR|BDT|NT\$|HK\$|SG\$|S\$|A\$|C\$|NZ\$|R\$|USD|EUR|GBP|JPY|KRW|[$€£₹¥₩₽₺₪฿₱₦₴₸₫])\s*(?=\d)""",
+    )
+    private val currencySuffixNearNumber = Regex(
+        """(?i)(?<=\d)\s*(?:PKR|INR|CHF|AED|SAR|USD|EUR|GBP|JPY|KRW|[$€£₹¥₩₽₺₪฿₱₦₴₸₫])""",
     )
 
     // --- summaries ---------------------------------------------------------------
 
     private val grandTotalWords = listOf(
-        "grand total", "total due", "amount due", "balance due", "total amount", "total paid",
-        "amount paid", "total to pay", "total payable", "montant total", "gesamtbetrag",
-        "importe total", "valor total", "total a pagar", "total ttc",
+        "grand total", "net total", "net amount", "total due", "amount due", "balance due",
+        "total amount", "total paid", "amount paid", "total to pay", "total payable",
+        "montant total", "gesamtbetrag", "importe total", "valor total", "total a pagar", "total ttc",
     )
     private val totalWords = listOf("total", "totale", "gesamt", "importe", "montant", "totaal")
     private val totalWordsExact = wordRegexes(listOf("sum", "suma"))
@@ -150,12 +166,13 @@ object ReceiptParser {
     private val metaPhrases = listOf("customer copy", "please keep", "for your records")
 
     private val policyWords = listOf(
-        "return polic", "returns polic", "return within", "return period", "return by",
-        "return deadline", "may be returned", "exchange", "refund", "warranty", "guarantee",
-        "protection plan", "valid until", "no returns", "terms and conditions", "privacy",
+        "return polic", "returns polic", "return within", "return period", "return window",
+        "return by", "return deadline", "may be returned", "return or exchange", "exchange or return",
+        "exchange", "refund", "warranty", "guarantee", "protection plan", "valid until",
+        "no returns", "no return", "non-returnable", "non-refundable", "final sale",
+        "terms and conditions", "privacy",
     )
 
-    /** "108 Market Avenue": a street address, never a merchant or a product. */
     private val streetRegex = Regex(
         """^\s*\d+[a-z]?\s+.*\b(street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|way|court|ct\.?|place|pl\.?|suite|ste\.?|highway|hwy\.?|parkway|pkwy\.?|circle|terrace)\b""",
         RegexOption.IGNORE_CASE,
@@ -176,40 +193,32 @@ object ReceiptParser {
 
     // --- references --------------------------------------------------------------
 
-    /** "Receipt #90412", "Invoice No: 42", "Order 1029": the reference a retailer prints. */
     private val referenceLabel = Regex(
         """\b(?:receipt|invoice|order|trans(?:action)?|txn|bill|ref(?:erence)?)\s*(?:#|no\.?|number|id)\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-]{3,})""",
         RegexOption.IGNORE_CASE,
     )
 
-    /** Only a printed serial number is a serial number; it is never guessed. */
     private val serialLabel = Regex(
         """\b(?:serial|s/n|sn|imei)\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-]{3,})""",
         RegexOption.IGNORE_CASE,
     )
 
-    // --- merchant ----------------------------------------------------------------
+    // --- merchant & products -----------------------------------------------------
 
     private val merchantLabel =
         Regex("""^\s*(?:merchant|store name|seller|vendor|shop)\s*[:\-]\s*(\S.*)$""", RegexOption.IGNORE_CASE)
 
-    /**
-     * Headings that introduce a product. A receipt says "Item", "Product", "Description",
-     * "Goods" or "Article": the heading is the label, never the product itself.
-     */
     private val productHeadings = setOf(
         "item", "items", "product", "products", "description", "goods", "article",
         "articles", "particulars", "item name", "item description", "product name",
         "product description", "product info", "item details", "product details",
     )
 
-    /** A labelled product on one line: "Item: Headphones", "Product — USB-C cable". */
     private val productLabel = Regex(
         """^\s*(?:item|product|description|goods|article|particulars)(?:\s*(?:name|description|details|info))?\s*[:.\-–]\s*(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
 
-    /** Labels that may open a table row and are not part of the product name. */
     private val rowLabels = productHeadings + setOf("qty", "quantity", "price", "each", "unit", "uom")
 
     private val tableColumnWords = wordRegexes(
@@ -224,10 +233,6 @@ object ReceiptParser {
     )
     private val merchantRejectSubstrings = listOf("@", "www", "http", "****", "....")
 
-    /**
-     * Lines that are a greeting or a request, never a shop: a receipt often prints them as
-     * large as the store name, so they are removed before the name is scored.
-     */
     private val merchantSloganPhrases = listOf(
         "thank you", "follow us", "visit us", "come again", "see you", "welcome to",
         "tell us", "rate us", "receipt enclosed", "please keep",
@@ -250,37 +255,85 @@ object ReceiptParser {
         "store", "shop", "market", "cafe", "café", "coffee", "restaurant", "pharmacy",
         "boutique", "electronics", "outfitters", "supermarket", "bakery", "deli", "wine",
         "spirits", "gallery", "studio", "salon", "hardware", "supply", "grocer", "outlet",
-        "appliance", "depot", "warehouse", "emporium",
+        "appliance", "depot", "warehouse", "emporium", "mart", "traders",
     )
 
-    // --- policies ----------------------------------------------------------------
+    // --- policies (digits + written number words) -------------------------------
 
-    private val returnDays =
-        Regex("""(?:return|exchange|refund)[^0-9]{0,24}?(\d{1,3})\s*(?:day|days|d)\b""", RegexOption.IGNORE_CASE)
-    private val dayReturn =
-        Regex("""\b(\d{1,3})[ -]day\s*(?:return|exchange|refund)\b""", RegexOption.IGNORE_CASE)
-    private val warrantyYears =
-        Regex("""(?:warranty|guarantee)[^0-9]{0,28}?(\d{1,2})\s*(?:year|years|yr|yrs)\b""", RegexOption.IGNORE_CASE)
-    private val yearWarranty =
-        Regex("""\b(\d{1,2})[ -](?:year|yr)s?\s*(?:warranty|guarantee|limited)\b""", RegexOption.IGNORE_CASE)
-    private val warrantyMonths =
-        Regex("""(?:warranty|guarantee)[^0-9]{0,28}?(\d{1,2})\s*(?:month|months|mo)\b""", RegexOption.IGNORE_CASE)
-    private val monthWarranty =
-        Regex("""\b(\d{1,2})[ -](?:month|mo)s?\s*(?:warranty|guarantee|limited)\b""", RegexOption.IGNORE_CASE)
+    private val countTokenPattern =
+        """(\d{1,3}|twenty[\s\-]?one|twenty[\s\-]?eight|forty[\s\-]?five|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|ninety|a|an|single|couple)"""
+
+    private val returnDaysRegex = Regex(
+        """(?:returns?(?:\s+or\s+exchanges?)?|refunds?)(?:\s+(?:policy|window|period|deadline|terms))?[^a-z0-9]{0,20}(?:within|for|up\s+to|period)?[^a-z0-9]{0,12}$countTokenPattern\s*(day|days|d|week|weeks|wk|wks)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val dayReturnRegex = Regex(
+        """\b$countTokenPattern[\s\-]+(day|days|week|weeks)[\s\-]+(?:returns?|refunds?|return\s+or\s+exchange)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val exchangeDaysRegex = Regex(
+        """(?:exchanges?(?:\s+or\s+returns?)?|swap|replacement)(?:\s+(?:policy|window|period|deadline|terms))?[^a-z0-9]{0,20}(?:within|for|up\s+to|only\s+within|period)?[^a-z0-9]{0,12}$countTokenPattern\s*(day|days|d|week|weeks|wk|wks)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val dayExchangeRegex = Regex(
+        """\b$countTokenPattern[\s\-]+(day|days|week|weeks)[\s\-]+exchanges?\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val warrantyYearsRegex = Regex(
+        """(?:warranty|guarantee|coverage|covered)(?:\s+(?:policy|period|term|terms))?[^a-z0-9]{0,24}(?:for|valid\s+for|up\s+to|period)?[^a-z0-9]{0,12}$countTokenPattern\s*(?:year|years|yr|yrs)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val yearWarrantyRegex = Regex(
+        """\b$countTokenPattern[\s\-]+(?:year|years|yr|yrs)[\s\-]+(?:limited\s+|manufacturer\s+|extended\s+)?(?:warranty|guarantee)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val warrantyMonthsRegex = Regex(
+        """(?:warranty|guarantee|coverage|covered)(?:\s+(?:policy|period|term|terms))?[^a-z0-9]{0,24}(?:for|valid\s+for|up\s+to|period)?[^a-z0-9]{0,12}$countTokenPattern\s*(?:month|months|mo|mos)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val monthWarrantyRegex = Regex(
+        """\b$countTokenPattern[\s\-]+(?:month|months|mo|mos)[\s\-]+(?:limited\s+|manufacturer\s+|extended\s+)?(?:warranty|guarantee)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     fun parse(text: String, defaultCurrency: String): Suggestion {
-        val lines = normaliseLines(text)
-        if (lines.isEmpty()) return Suggestion()
+        // Keep spaced raw lines for gap-aware trailing integer detection before collapsing spaces.
+        val rawLines = text.lines()
+            .map { line ->
+                line.replace('\u00A0', ' ')
+                    .replace('–', '-')
+                    .replace('—', '-')
+                    .replace('•', ' ')
+                    .trim()
+            }
+            .filter { it.isNotEmpty() }
+        if (rawLines.isEmpty()) return Suggestion()
 
+        val lines = rawLines.map { whitespace.replace(it, " ") }
         val currency = guessCurrency(text, defaultCurrency)
+        val fractionDigits = MoneyUtil.fractionDigits(currency)
         val dates = resolvedDates(lines, currency)
         val purchaseDate = guessDate(dates)
-        val items = guessItems(lines)
-        val reconciled = reconcile(guessSubtotal(lines), guessTax(lines), guessTotal(lines))
+        val merchant = guessMerchant(lines)
+        val items = guessItems(rawLines, lines, dates, purchaseDate, fractionDigits, merchant.orEmpty())
+        val policy = parsePolicies(lines, dates, purchaseDate)
+
+        val rawSubtotal = guessSubtotal(lines, fractionDigits)
+        val rawTax = guessTax(lines, fractionDigits)
+        val rawTotal = guessTotal(rawLines, lines, fractionDigits)
+        val reconciled = reconcile(rawSubtotal, rawTax, rawTotal, fractionDigits)
+
+        val product = guessProduct(lines, items)
+        val classification = OfflineClassifier.classifyReceipt(
+            productTitle = product,
+            itemNames = items.map { it.name },
+            merchantName = merchant,
+        )
 
         return Suggestion(
-            merchant = guessMerchant(lines),
-            product = guessProduct(lines, items),
+            merchant = merchant,
+            product = product,
             orderNumber = guessReference(lines),
             serialNumber = guessSerial(lines),
             date = purchaseDate,
@@ -289,25 +342,19 @@ object ReceiptParser {
             taxMinor = reconciled.taxMinor,
             repaired = reconciled.repairs,
             currencyCode = currency,
-            returnBy = guessReturnBy(lines, dates, purchaseDate),
-            warrantyEnd = guessWarrantyEnd(lines, dates, purchaseDate),
+            returnBy = policy.returnBy,
+            warrantyEnd = policy.warrantyEnd,
             items = items,
+            exchangeBy = policy.exchangeBy,
+            noReturns = policy.noReturns,
+            exchangeOnly = policy.exchangeOnly,
+            policySummary = policy.summary,
+            categoryName = classification.category.takeIf { it != "Other" || classification.confidence >= 0.5f },
+            subcategory = classification.subcategory,
         )
     }
 
     // --- lines -------------------------------------------------------------------
-
-    private fun normaliseLines(text: String): List<String> =
-        text.lines()
-            .map { line ->
-                line.replace('\u00A0', ' ')
-                    .replace('–', '-')
-                    .replace('—', '-')
-                    .replace('•', ' ')
-                    .let { whitespace.replace(it, " ") }
-                    .trim()
-            }
-            .filter { it.isNotEmpty() }
 
     private fun normaliseWord(raw: String): String =
         diacritics.replace(Normalizer.normalize(raw.lowercase(Locale.ROOT), Normalizer.Form.NFD), "")
@@ -323,10 +370,6 @@ object ReceiptParser {
 
     // --- dates -------------------------------------------------------------------
 
-    /**
-     * One date found in one line. A numeric date is stored twice because "12/04/2026" is
-     * December 4 in one convention and April 12 in the other; only the receipt can say.
-     */
     private data class DateMatch(
         val range: IntRange,
         val dayFirst: LocalDate? = null,
@@ -386,13 +429,12 @@ object ReceiptParser {
         }
         if (matches.isEmpty()) return emptyList()
 
-        // A date that only works one way round settles the convention for the whole receipt.
         val dayFirstOnly = matches.count { it.second.dayFirst != null && it.second.monthFirst == null }
         val monthFirstOnly = matches.count { it.second.monthFirst != null && it.second.dayFirst == null }
         val monthFirst = when {
             monthFirstOnly > dayFirstOnly -> true
             dayFirstOnly > monthFirstOnly -> false
-            else -> currency.uppercase(Locale.ROOT) in monthFirstCurrencies
+            else -> currency.uppercase(Locale.ROOT) in OfflineDictionaries.monthFirstCurrencies
         }
 
         return matches.mapNotNull { (index, match) ->
@@ -401,15 +443,11 @@ object ReceiptParser {
         }.sortedBy { it.index }
     }
 
-    /**
-     * The day of the purchase: the first date that is not a return-by, warranty or offer
-     * date, because those describe another date than the one the receipt was issued on.
-     */
     private fun guessDate(dates: List<DatedLine>): LocalDate? =
         (dates.firstOrNull { !isOtherKindOfDate(it.line) } ?: dates.firstOrNull())?.date
 
     private fun isOtherKindOfDate(line: String): Boolean =
-        isReturnLine(line) || isWarrantyLine(line) || containsAny(
+        isReturnLine(line) || isExchangeLine(line) || isWarrantyLine(line) || containsAny(
             line.lowercase(Locale.ROOT),
             listOf("expir", "valid until", "best before", "use by", "deliver", "due", "offer", "renew"),
         )
@@ -434,73 +472,127 @@ object ReceiptParser {
 
     // --- money -------------------------------------------------------------------
 
-    private data class Money(val minor: Long, val fraction: Boolean)
+    private data class ParsedAmount(val minor: Long, val fraction: Boolean)
 
     private data class MoneyToken(val range: IntRange, val minor: Long)
 
-    /**
-     * The amounts on a line. A number is money only when it carries a decimal fraction
-     * ("299.00", "24,90") or sits next to a currency glyph ("$299", "42 €"), and on a
-     * summary line a bare number counts too. That is what keeps "Store #108", a street
-     * number, a ZIP code and "2 years" out of the prices.
-     */
-    private fun moneyOn(line: String, bare: Boolean = false): List<MoneyToken> {
-        val text = digitGrouping.replace(line, "")
-        val dateRanges = dateMatchesOn(text).map { it.range }
+    private fun normalizeNumericSeparators(line: String): String {
+        var normalized = commaSpacedGrouping.replace(line, ",")
+        normalized = dotSpacedGrouping.replace(normalized, ".")
+        return digitGrouping.replace(normalized, "")
+    }
 
-        return numberToken.findAll(text).mapNotNull { match ->
+    /**
+     * Reads money amounts on a line, respecting [fractionDigits] so zero-decimal currencies
+     * (JPY, KRW, VND) never multiply by 100 and spaced OCR groupings ("8, 500") stay accurate.
+     */
+    private fun moneyOn(
+        line: String,
+        fractionDigits: Int = 2,
+        bare: Boolean = false,
+        rawLine: String? = null,
+    ): List<MoneyToken> {
+        val text = normalizeNumericSeparators(line)
+        val dateRanges = dateMatchesOn(text).map { it.range }
+        val currencyRanges = buildList {
+            currencyPrefixNearNumber.findAll(text).forEach { add(it.range) }
+            currencySuffixNearNumber.findAll(text).forEach { add(it.range) }
+        }
+
+        val scale = 10.0.pow(fractionDigits).toLong()
+        val maxMinor = 10_000_000L * scale
+
+        val results = numberToken.findAll(text).mapNotNull { match ->
             if (dateRanges.any { range -> range.first <= match.range.first && match.range.last <= range.last }) {
                 return@mapNotNull null
             }
 
             val before = text.getOrNull(match.range.first - 1)
-            if (before == '#') return@mapNotNull null
+            if (before == '#' || before == '-') return@mapNotNull null
+            val prefixChunk = text.substring(maxOf(0, match.range.first - 8), match.range.first)
+            if (Regex("""(?i)\bqty\s*[:.]?\s*$""").containsMatchIn(prefixChunk)) return@mapNotNull null
 
             val after = text.getOrNull(match.range.last + 1)
             val glyphNear = (before != null && currencyGlyphs.contains(before)) ||
-                (after != null && currencyGlyphs.contains(after))
+                (after != null && currencyGlyphs.contains(after)) ||
+                currencyRanges.any { cr ->
+                    match.range.first in cr.first..(cr.last + 2) ||
+                        match.range.last in (cr.first - 2)..cr.last
+                }
 
-            val amount = parseMoney(match.value) ?: return@mapNotNull null
+            val amount = parseMoney(match.value, fractionDigits, scale, maxMinor) ?: return@mapNotNull null
             if (!amount.fraction && !glyphNear && !bare) return@mapNotNull null
             MoneyToken(match.range, amount.minor)
-        }.toList()
+        }.toMutableList()
+
+        // If no decimal/currency-tagged token found, recover trailing gap-separated whole-number price
+        // (e.g., "Samsung Monitor     8,500" or "USB Hub ........ 3200") on item/summary lines.
+        if (results.isEmpty() && !bare && rawLine != null) {
+            val rawNormalized = normalizeNumericSeparators(rawLine)
+            trailingBareAmount.find(rawNormalized)?.let { match ->
+                val rawNum = match.groupValues[1]
+                val digitsOnly = rawNum.filter(Char::isDigit)
+                val asInt = digitsOnly.toLongOrNull()
+                val looksLikeYear = !rawNum.contains(',') && digitsOnly.length == 4 && asInt in 1990L..2035L
+                if (!looksLikeYear) {
+                    val idxInCollapsed = text.lastIndexOf(rawNum)
+                    val parsed = parseMoney(rawNum, fractionDigits, scale, maxMinor)
+                    if (parsed != null && idxInCollapsed >= 0) {
+                        results += MoneyToken(idxInCollapsed until (idxInCollapsed + rawNum.length), parsed.minor)
+                    }
+                }
+            }
+        }
+
+        return results
     }
 
-    private fun parseMoney(raw: String): Money? {
-        val token = raw.trim { it == '.' || it == ',' || it == '\'' || it == '’' }
+    private fun parseMoney(
+        raw: String,
+        fractionDigits: Int,
+        scale: Long,
+        maxMinor: Long,
+    ): ParsedAmount? {
+        val cleanedRaw = raw.removeSuffix("/-")
+        val token = cleanedRaw.trim { it == '.' || it == ',' || it == '\'' || it == '’' }
         if (token.isEmpty()) return null
 
         val lastSeparator = token.indexOfLast { it == '.' || it == ',' }
         val fraction = if (lastSeparator >= 0) token.substring(lastSeparator + 1) else ""
-        val isFraction = lastSeparator > 0 &&
+        val isFraction = fractionDigits > 0 &&
+            lastSeparator > 0 &&
             fraction.length in 1..2 &&
             fraction.all(Char::isDigit) &&
             token.substring(0, lastSeparator).any(Char::isDigit)
 
         val wholePart = if (isFraction) token.substring(0, lastSeparator) else token
         val whole = wholePart.filter(Char::isDigit).toLongOrNull() ?: return null
-        val cents = if (isFraction) fraction.padEnd(2, '0').take(2).toLongOrNull() ?: 0L else 0L
-        val minor = whole * 100 + cents
+        val cents = if (isFraction && fractionDigits > 0) {
+            fraction.padEnd(fractionDigits, '0').take(fractionDigits).toLongOrNull() ?: 0L
+        } else {
+            0L
+        }
+        val minor = whole * scale + cents
 
-        return minor.takeIf { it in 1..MAX_AMOUNT_MINOR }?.let { Money(it, isFraction) }
+        return minor.takeIf { it in 1..maxMinor }?.let { ParsedAmount(it, isFraction) }
     }
 
     private fun guessCurrency(text: String, defaultCurrency: String): String {
         currencyCodeRegex.find(text)?.value?.let { return it }
-        currencyGlyphList.firstOrNull { (glyph, _) -> text.contains(glyph) }?.let { return it.second }
+        OfflineDictionaries.currencyMarkers
+            .firstOrNull { (marker, _) -> text.contains(marker) }
+            ?.let { return it.second }
         return defaultCurrency
     }
 
     // --- summaries ---------------------------------------------------------------
 
-    /** 3 for "grand total", 2 for "total", 1 for a part of the bill, 0 for none. */
     private fun summaryRank(line: String): Int {
         val lower = line.lowercase(Locale.ROOT)
         if (subtotalWords.any { lower.contains(it) }) return 1
         if (grandTotalWords.any { lower.contains(it) }) return 3
         if (containsAnyWord(lower, totalWordsExact)) return 2
         if (totalWords.any { lower.contains(it) }) {
-            // "VAT total" is the tax part of the bill, not the bill.
             return if (containsAnyWord(lower, taxWords)) 1 else 2
         }
         if (containsAnyWord(lower, taxWords)) return 1
@@ -509,33 +601,39 @@ object ReceiptParser {
         return 0
     }
 
-    private fun guessTotal(lines: List<String>): Long? {
+    private fun guessTotal(rawLines: List<String>, lines: List<String>, fractionDigits: Int): Long? {
         val ranked = lines.mapNotNull { line ->
             val rank = summaryRank(line)
             if (rank < 2) return@mapNotNull null
-            val amount = moneyOn(line, bare = true).maxByOrNull { it.minor } ?: return@mapNotNull null
+            val amount = moneyOn(line, fractionDigits = fractionDigits, bare = true).maxByOrNull { it.minor }
+                ?: return@mapNotNull null
             rank to amount.minor
         }
         if (ranked.isEmpty()) {
-            // No line names a total: the largest amount on the receipt is the best guess.
-            return lines.flatMap { moneyOn(it) }.maxOfOrNull { it.minor }
+            return lines.indices.flatMap { i ->
+                moneyOn(lines[i], fractionDigits = fractionDigits, bare = false, rawLine = rawLines[i])
+            }.maxOfOrNull { it.minor }
         }
         val best = ranked.maxOf { it.first }
         return ranked.filter { it.first == best }.maxOf { it.second }
     }
 
-    private fun guessSubtotal(lines: List<String>): Long? =
-        guessComponent(lines) { lower -> subtotalWords.any { lower.contains(it) } }
+    private fun guessSubtotal(lines: List<String>, fractionDigits: Int): Long? =
+        guessComponent(lines, fractionDigits) { lower -> subtotalWords.any { lower.contains(it) } }
 
-    private fun guessTax(lines: List<String>): Long? =
-        guessComponent(lines) { lower ->
+    private fun guessTax(lines: List<String>, fractionDigits: Int): Long? =
+        guessComponent(lines, fractionDigits) { lower ->
             containsAnyWord(lower, taxWords) && grandTotalWords.none { lower.contains(it) }
         }
 
-    private fun guessComponent(lines: List<String>, predicate: (String) -> Boolean): Long? =
+    private fun guessComponent(
+        lines: List<String>,
+        fractionDigits: Int,
+        predicate: (String) -> Boolean,
+    ): Long? =
         lines.mapNotNull { line ->
             if (!predicate(line.lowercase(Locale.ROOT))) return@mapNotNull null
-            moneyOn(line, bare = true).maxByOrNull { it.minor }?.minor
+            moneyOn(line, fractionDigits = fractionDigits, bare = true).maxByOrNull { it.minor }?.minor
         }.maxOrNull()
 
     private data class Reconciled(
@@ -546,29 +644,39 @@ object ReceiptParser {
     )
 
     /**
-     * A receipt adds up: subtotal plus tax is the total. When the OCR digits do not add up,
-     * the only thing that can be wrong is a 0 read as an 8 or the other way round, so each
-     * value is tried with one and then two of those digits flipped, and a single reading that
-     * balances the receipt is used. When two readings both balance it, nothing is changed,
-     * because a wrong guess would be worse than an honest question.
+     * Checks `subtotal + tax == total` and safely repairs single unambiguous decimal OCR
+     * `0 <-> 8` misreads when both subtotal and positive tax exist, without ever corrupting
+     * whole-number prices (such as turning `4,800` into `4,000`).
      */
-    private fun reconcile(subtotal: Long?, tax: Long?, total: Long?): Reconciled {
-        if (subtotal == null || tax == null || total == null) {
+    private fun reconcile(
+        subtotal: Long?,
+        tax: Long?,
+        total: Long?,
+        fractionDigits: Int,
+    ): Reconciled {
+        if (subtotal == null || tax == null || total == null || tax <= 0L || subtotal <= 0L) {
             return Reconciled(subtotal, tax, total, emptyList())
         }
         if (total == subtotal + tax) return Reconciled(subtotal, tax, total, emptyList())
+        if (fractionDigits == 0) return Reconciled(subtotal, tax, total, emptyList())
+
+        val scale = 10.0.pow(fractionDigits).toLong()
+        // Never mutate round-integer prices like 4,800.00 / 8,500.00 if all three are already round.
+        if (total % scale == 0L && subtotal % scale == 0L && tax % scale == 0L) {
+            return Reconciled(subtotal, tax, total, emptyList())
+        }
 
         val candidates = mutableListOf<Pair<Reconciled, Int>>()
-        for ((totalValue, totalSwaps) in variants(total)) {
-            for ((subtotalValue, subtotalSwaps) in variants(subtotal)) {
-                for ((taxValue, taxSwaps) in variants(tax)) {
+        for ((totalValue, totalSwaps) in safeDecimalVariants(total, fractionDigits)) {
+            for ((subtotalValue, subtotalSwaps) in safeDecimalVariants(subtotal, fractionDigits)) {
+                for ((taxValue, taxSwaps) in safeDecimalVariants(tax, fractionDigits)) {
                     if (totalValue != subtotalValue + taxValue) continue
                     val swaps = totalSwaps + subtotalSwaps + taxSwaps
                     if (swaps == 0) continue
                     val repairs = buildList {
-                        if (totalValue != total) add("Total read as ${formatMinor(totalValue)}")
-                        if (subtotalValue != subtotal) add("Subtotal read as ${formatMinor(subtotalValue)}")
-                        if (taxValue != tax) add("Tax read as ${formatMinor(taxValue)}")
+                        if (totalValue != total) add("Total read as ${formatMinor(totalValue, fractionDigits)}")
+                        if (subtotalValue != subtotal) add("Subtotal read as ${formatMinor(subtotalValue, fractionDigits)}")
+                        if (taxValue != tax) add("Tax read as ${formatMinor(taxValue, fractionDigits)}")
                     }
                     candidates += Reconciled(subtotalValue, taxValue, totalValue, repairs) to swaps
                 }
@@ -582,18 +690,15 @@ object ReceiptParser {
         return best.single().first
     }
 
-    /** The same number with one or two of its 0s and 8s flipped, and how many were flipped. */
-    private fun variants(value: Long): List<Pair<Long, Int>> {
+    /** Only flips `0 <-> 8` in low-order digits (never leading magnitude digits). */
+    private fun safeDecimalVariants(value: Long, fractionDigits: Int): List<Pair<Long, Int>> {
         val digits = value.toString()
-        val positions = digits.indices.filter { digits[it] == '0' || digits[it] == '8' }
-        val variants = mutableListOf(value to 0)
-
-        positions.forEach { position -> variants += flipped(digits, listOf(position)) to 1 }
-        for (first in positions.indices) {
-            for (second in first + 1 until positions.size) {
-                variants += flipped(digits, listOf(positions[first], positions[second])) to 2
-            }
+        val minProtectedIndex = maxOf(1, digits.length - fractionDigits - 1)
+        val positions = digits.indices.filter { idx ->
+            idx >= minProtectedIndex && (digits[idx] == '0' || digits[idx] == '8')
         }
+        val variants = mutableListOf(value to 0)
+        positions.forEach { position -> variants += flipped(digits, listOf(position)) to 1 }
         return variants.distinctBy { it.first }
     }
 
@@ -605,17 +710,146 @@ object ReceiptParser {
         return String(characters).toLong()
     }
 
-    private fun formatMinor(minor: Long): String {
-        val whole = minor / 100
-        val cents = (minor % 100).toString().padStart(2, '0')
+    private fun formatMinor(minor: Long, fractionDigits: Int): String {
+        if (fractionDigits == 0) return minor.toString()
+        val scale = 10.0.pow(fractionDigits).toLong()
+        val whole = minor / scale
+        val cents = (minor % scale).toString().padStart(fractionDigits, '0')
         return "$whole.$cents"
     }
 
-    // --- policies ----------------------------------------------------------------
+    // --- policies (numeric & written words, return + exchange + warranty) --------
+
+    private data class PolicyResult(
+        val returnBy: LocalDate? = null,
+        val exchangeBy: LocalDate? = null,
+        val warrantyEnd: LocalDate? = null,
+        val noReturns: Boolean = false,
+        val exchangeOnly: Boolean = false,
+        val summary: String? = null,
+    )
+
+    private fun parsePolicies(
+        lines: List<String>,
+        dates: List<DatedLine>,
+        purchase: LocalDate?,
+    ): PolicyResult {
+        val lowerJoined = lines.joinToString("\n").lowercase(Locale.ROOT)
+        val noReturns = OfflineDictionaries.noReturnPhrases.any { lowerJoined.contains(it) }
+        val exchangeOnly = OfflineDictionaries.exchangeOnlyPhrases.any { lowerJoined.contains(it) }
+
+        val explicitReturnDate = dates.firstOrNull { isReturnLine(it.line) }?.date
+        val explicitExchangeDate = dates.firstOrNull { isExchangeLine(it.line) && !isReturnLine(it.line) }?.date
+            ?: dates.firstOrNull { isExchangeLine(it.line) }?.date
+        val explicitWarrantyDate = dates.firstOrNull { isWarrantyLine(it.line) }?.date
+
+        var returnDaysCount: Int? = null
+        var exchangeDaysCount: Int? = null
+        var warrantyMonthsCount: Int? = null
+
+        lines.forEach { line ->
+            val lLower = line.lowercase(Locale.ROOT)
+            if (returnDaysCount == null && !OfflineDictionaries.noReturnPhrases.any { lLower.contains(it) }) {
+                extractReturnDays(line)?.let { returnDaysCount = it }
+            }
+            if (exchangeDaysCount == null) {
+                extractExchangeDays(line)?.let { exchangeDaysCount = it }
+            }
+            if (warrantyMonthsCount == null) {
+                extractWarrantyMonths(line)?.let { warrantyMonthsCount = it }
+            }
+        }
+
+        val resolvedReturnBy = when {
+            noReturns -> null
+            explicitReturnDate != null -> explicitReturnDate
+            purchase != null && returnDaysCount != null -> purchase.plusDays(returnDaysCount!!.toLong())
+            else -> null
+        }
+
+        val resolvedExchangeBy = when {
+            explicitExchangeDate != null -> explicitExchangeDate
+            purchase != null && exchangeDaysCount != null -> purchase.plusDays(exchangeDaysCount!!.toLong())
+            else -> null
+        }
+
+        val resolvedWarrantyEnd = when {
+            explicitWarrantyDate != null -> explicitWarrantyDate
+            purchase != null && warrantyMonthsCount != null -> purchase.plusMonths(warrantyMonthsCount!!.toLong())
+            else -> null
+        }
+
+        val summaryParts = buildList {
+            if (noReturns) add("Final sale / No returns")
+            else if (returnDaysCount != null) add("$returnDaysCount-day return")
+            if (exchangeOnly) add("Exchange only")
+            else if (exchangeDaysCount != null && exchangeDaysCount != returnDaysCount) {
+                add("$exchangeDaysCount-day exchange")
+            }
+            warrantyMonthsCount?.let { m ->
+                add(if (m % 12 == 0) "${m / 12}-year warranty" else "$m-month warranty")
+            }
+        }
+
+        return PolicyResult(
+            returnBy = resolvedReturnBy,
+            exchangeBy = resolvedExchangeBy,
+            warrantyEnd = resolvedWarrantyEnd,
+            noReturns = noReturns,
+            exchangeOnly = exchangeOnly,
+            summary = summaryParts.joinToString(" • ").ifBlank { null },
+        )
+    }
+
+    private fun extractReturnDays(line: String): Int? {
+        val m1 = returnDaysRegex.find(line)
+        val m2 = dayReturnRegex.find(line)
+        val match = m1 ?: m2 ?: return null
+        val count = parseCountWord(match.groupValues[1]) ?: return null
+        val unit = match.groupValues[2].lowercase(Locale.ROOT)
+        val days = if (unit.startsWith("w")) count * 7 else count
+        return days.takeIf { it in 1..365 }
+    }
+
+    private fun extractExchangeDays(line: String): Int? {
+        val m1 = exchangeDaysRegex.find(line)
+        val m2 = dayExchangeRegex.find(line)
+        val match = m1 ?: m2 ?: return null
+        val count = parseCountWord(match.groupValues[1]) ?: return null
+        val unit = match.groupValues[2].lowercase(Locale.ROOT)
+        val days = if (unit.startsWith("w")) count * 7 else count
+        return days.takeIf { it in 1..365 }
+    }
+
+    private fun extractWarrantyMonths(line: String): Int? {
+        val yearMatch = warrantyYearsRegex.find(line) ?: yearWarrantyRegex.find(line)
+        if (yearMatch != null) {
+            val years = parseCountWord(yearMatch.groupValues[1])
+            if (years != null && years in 1..25) return years * 12
+        }
+        val monthMatch = warrantyMonthsRegex.find(line) ?: monthWarrantyRegex.find(line)
+        if (monthMatch != null) {
+            val months = parseCountWord(monthMatch.groupValues[1])
+            if (months != null && months in 1..120) return months
+        }
+        return null
+    }
+
+    private fun parseCountWord(raw: String): Int? {
+        raw.trim().toIntOrNull()?.let { return it }
+        val normalized = raw.trim().lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ")
+        return OfflineDictionaries.numberWords[normalized]
+            ?: OfflineDictionaries.numberWords[normalized.replace(" ", "-")]
+    }
 
     private fun isReturnLine(line: String): Boolean {
         val lower = line.lowercase(Locale.ROOT)
-        return lower.contains("return") || lower.contains("exchange") || lower.contains("refund")
+        return lower.contains("return") || lower.contains("refund")
+    }
+
+    private fun isExchangeLine(line: String): Boolean {
+        val lower = line.lowercase(Locale.ROOT)
+        return lower.contains("exchange")
     }
 
     private fun isWarrantyLine(line: String): Boolean {
@@ -626,39 +860,6 @@ object ReceiptParser {
     private fun isPolicyLine(line: String): Boolean {
         val lower = line.lowercase(Locale.ROOT)
         return containsAny(lower, policyWords) || containsAny(lower, metaPhrases)
-    }
-
-    private fun guessReturnBy(lines: List<String>, dates: List<DatedLine>, purchase: LocalDate?): LocalDate? {
-        // An explicit return-by date beats a stated number of days.
-        dates.firstOrNull { isReturnLine(it.line) }?.let { return it.date }
-        if (purchase == null) return null
-
-        lines.forEach { line ->
-            val days = returnDays.find(line)?.groupValues?.get(1)?.toIntOrNull()
-                ?: dayReturn.find(line)?.groupValues?.get(1)?.toIntOrNull()
-                ?: return@forEach
-            if (days in 1..365) return purchase.plusDays(days.toLong())
-        }
-        return null
-    }
-
-    private fun guessWarrantyEnd(lines: List<String>, dates: List<DatedLine>, purchase: LocalDate?): LocalDate? {
-        dates.firstOrNull { isWarrantyLine(it.line) }?.let { return it.date }
-        if (purchase == null) return null
-
-        lines.forEach { line ->
-            val years = warrantyYears.find(line)?.groupValues?.get(1)?.toIntOrNull()
-                ?: yearWarranty.find(line)?.groupValues?.get(1)?.toIntOrNull()
-                ?: return@forEach
-            if (years in 1..25) return purchase.plusYears(years.toLong())
-        }
-        lines.forEach { line ->
-            val months = warrantyMonths.find(line)?.groupValues?.get(1)?.toIntOrNull()
-                ?: monthWarranty.find(line)?.groupValues?.get(1)?.toIntOrNull()
-                ?: return@forEach
-            if (months in 1..60) return purchase.plusMonths(months.toLong())
-        }
-        return null
     }
 
     // --- references --------------------------------------------------------------
@@ -732,18 +933,11 @@ object ReceiptParser {
             .maxByOrNull { it.second }
         if (best != null && best.second >= 1) return best.first
 
-        // Nothing scored, so the first line that still reads as a name is the store.
         return lines.firstOrNull { line ->
             looksLikeMerchant(line) && !containsAnyWord(line.lowercase(), weakMerchantWords)
         }?.let { name -> storeNumberRegex.replace(name, "").trim().ifBlank { name } }
     }
 
-    /**
-     * How much one line reads like the store. A receipt prints its name large and bold, which
-     * the OCR returns as capitals, and it sits near the top: both are weighed, together with
-     * the words a shop's name uses and the ones it never uses. The size the OCR reports is
-     * not available, so capitals and length stand in for it rather than a fixed line.
-     */
     private fun merchantScore(index: Int, line: String): Pair<String, Int>? {
         if (!looksLikeMerchant(line)) return null
         val name = storeNumberRegex.replace(line, "").trim().ifBlank { line }
@@ -783,12 +977,8 @@ object ReceiptParser {
         return true
     }
 
-    // --- products ----------------------------------------------------------------
+    // --- products & items (with per-item warranty, return & classification) --------
 
-    /**
-     * The product name: an explicit label ("Item: Headphones"), the name under a heading
-     * ("Item" then "Headphones"), and otherwise the first name in the item table.
-     */
     private fun guessProduct(lines: List<String>, items: List<Item>): String? {
         lines.firstNotNullOfOrNull { line -> labelledProduct(line) }?.let { return it }
         lines.forEachIndexed { index, line ->
@@ -805,17 +995,12 @@ object ReceiptParser {
         return name.takeIf { it.length in 2..60 && it.count(Char::isLetter) >= 2 }
     }
 
-    /** "Item", "Product", "Description", "Goods": a heading, never the product itself. */
     private fun isProductHeading(line: String): Boolean {
         if (line.length > 30) return false
         if (moneyOn(line).isNotEmpty()) return false
-        return line.trim(':','.','-',' ').lowercase(Locale.ROOT) in productHeadings
+        return line.trim(':', '.', '-', ' ').lowercase(Locale.ROOT) in productHeadings
     }
 
-    /**
-     * The name under a heading: the first following line that describes something rather
-     * than being another heading, a table header, a price or a date.
-     */
     private fun nextProductValue(lines: List<String>, headingIndex: Int): String? {
         val limit = minOf(lines.size, headingIndex + 4)
         for (index in headingIndex + 1 until limit) {
@@ -839,83 +1024,122 @@ object ReceiptParser {
         return tableColumnWords.count { it.containsMatchIn(lower) } >= 2
     }
 
-    // --- items -------------------------------------------------------------------
-
     private data class Row(val name: String, val quantity: Int?)
 
-    /**
-     * The purchased products, and only those. A row is a name with a price, a name on the
-     * line above its price ("Espresso Coffee Machine" then "Qty 1  299.00"), or a labelled
-     * value ("Item: Headphones"). Addresses, store numbers, dates, summary lines and
-     * policy sentences can never become an item.
-     */
-    private fun guessItems(lines: List<String>): List<Item> {
+    private fun guessItems(
+        rawLines: List<String>,
+        lines: List<String>,
+        dates: List<DatedLine>,
+        purchaseDate: LocalDate?,
+        fractionDigits: Int,
+        merchant: String,
+    ): List<Item> {
         val items = mutableListOf<Item>()
         val seen = mutableSetOf<String>()
         var pending: String? = null
         var pendingUnderHeading = false
         var headingSeen = false
+        var inSummarySection = false
 
-        lines.forEach { line ->
-            if (items.size >= MAX_ITEMS) return@forEach
-
-            if (isMetaLine(line)) {
-                pending = null
-                return@forEach
-            }
-
-            if (isPolicyLine(line)) {
-                pending = null
-                return@forEach
-            }
+        lines.forEachIndexed { index, line ->
+            if (items.size >= MAX_ITEMS) return@forEachIndexed
+            val rawLine = rawLines[index]
 
             if (summaryRank(line) > 0) {
+                inSummarySection = true
                 if (pending != null && pendingUnderHeading) {
-                    addItem(items, seen, pending ?: "", null, null)
+                    addItem(items, seen, pending.orEmpty(), null, null, null, null, purchaseDate, merchant)
                 }
                 pending = null
                 pendingUnderHeading = false
-                return@forEach
+                return@forEachIndexed
+            }
+
+            if (isPolicyLine(line)) {
+                // If still inside the item table (before subtotal/total), attach policy directly to the latest item!
+                if (!inSummarySection && items.isNotEmpty()) {
+                    val last = items.last()
+                    val inlineWMonths = extractWarrantyMonths(line)
+                    val inlineWDate = dates.firstOrNull { it.index == index && isWarrantyLine(line) }?.date
+                        ?: purchaseDate?.takeIf { inlineWMonths != null }?.plusMonths(inlineWMonths!!.toLong())
+                    val inlineRDays = extractReturnDays(line) ?: extractExchangeDays(line)
+                    val inlineRDate = dates.firstOrNull { it.index == index && (isReturnLine(line) || isExchangeLine(line)) }?.date
+                        ?: purchaseDate?.takeIf { inlineRDays != null }?.plusDays(inlineRDays!!.toLong())
+                    items[items.lastIndex] = last.copy(
+                        warrantyMonths = inlineWMonths ?: last.warrantyMonths,
+                        warrantyEnd = inlineWDate ?: last.warrantyEnd,
+                        returnDays = inlineRDays ?: last.returnDays,
+                        returnBy = inlineRDate ?: last.returnBy,
+                    )
+                }
+                pending = null
+                return@forEachIndexed
+            }
+
+            if (isMetaLine(line)) {
+                pending = null
+                return@forEachIndexed
             }
 
             if (isProductHeading(line)) {
                 headingSeen = true
                 pending = null
-                return@forEach
+                return@forEachIndexed
             }
 
             if (looksLikeTableHeader(line)) {
                 headingSeen = true
-                return@forEach
+                return@forEachIndexed
             }
 
             labelledProduct(line)?.let { name ->
-                val prices = moneyOn(line)
-                if (addItem(items, seen, name, quantityOn(line), prices.lastOrNull()?.minor)) {
+                val prices = moneyOn(line, fractionDigits = fractionDigits, rawLine = rawLine)
+                if (addItem(
+                        items = items,
+                        seen = seen,
+                        name = name,
+                        quantity = quantityOn(line),
+                        totalMinor = prices.lastOrNull()?.minor,
+                        inlineLine = line,
+                        inlineDate = dates.firstOrNull { it.index == index }?.date,
+                        purchaseDate = purchaseDate,
+                        merchant = merchant,
+                    )
+                ) {
                     pending = null
-                    return@forEach
+                    return@forEachIndexed
                 }
             }
 
-            val prices = moneyOn(line)
+            val prices = moneyOn(line, fractionDigits = fractionDigits, rawLine = rawLine)
             if (prices.isEmpty()) {
-                if (looksLikeProductName(line)) {
-                    pending = itemName(line)
+                if (looksLikeProductName(line, fractionDigits)) {
+                    pending = itemName(line, fractionDigits)
                     pendingUnderHeading = headingSeen
                 }
-                return@forEach
+                return@forEachIndexed
             }
 
-            val row = rowName(line)
+            val row = rowName(line, prices, fractionDigits)
             val name = row.name.ifBlank { pending.orEmpty() }
             pending = null
             pendingUnderHeading = false
-            if (name.isBlank()) return@forEach
-            addItem(items, seen, name, row.quantity ?: quantityOn(line), prices.last().minor)
+            if (name.isBlank()) return@forEachIndexed
+            addItem(
+                items = items,
+                seen = seen,
+                name = name,
+                quantity = row.quantity ?: quantityOn(line),
+                totalMinor = prices.last().minor,
+                inlineLine = line,
+                inlineDate = dates.firstOrNull { it.index == index }?.date,
+                purchaseDate = purchaseDate,
+                merchant = merchant,
+            )
         }
 
         if (pending != null && pendingUnderHeading) {
-            addItem(items, seen, pending ?: "", null, null)
+            addItem(items, seen, pending.orEmpty(), null, null, null, null, purchaseDate, merchant)
         }
         return items
     }
@@ -926,30 +1150,69 @@ object ReceiptParser {
         name: String,
         quantity: Int?,
         totalMinor: Long?,
+        inlineLine: String?,
+        inlineDate: LocalDate?,
+        purchaseDate: LocalDate?,
+        merchant: String,
     ): Boolean {
-        val clean = name.trim()
+        val clean = cleanInlinePolicyTail(name).trim()
         if (clean.length !in 2..60) return false
         if (clean.count(Char::isLetter) < 2) return false
         if (!seen.add(clean.lowercase(Locale.ROOT))) return false
-        items += Item(clean, quantity, totalMinor)
+
+        val wMonths = inlineLine?.let { extractWarrantyMonths(it) }
+        val wEnd = when {
+            inlineDate != null && inlineLine != null && isWarrantyLine(inlineLine) -> inlineDate
+            purchaseDate != null && wMonths != null -> purchaseDate.plusMonths(wMonths.toLong())
+            else -> null
+        }
+        val rDays = inlineLine?.let { extractReturnDays(it) ?: extractExchangeDays(it) }
+        val rBy = when {
+            inlineDate != null && inlineLine != null && (isReturnLine(inlineLine) || isExchangeLine(inlineLine)) -> inlineDate
+            purchaseDate != null && rDays != null -> purchaseDate.plusDays(rDays.toLong())
+            else -> null
+        }
+
+        val classification = OfflineClassifier.classifyProduct(clean, merchant)
+        items += Item(
+            name = clean,
+            quantity = quantity,
+            totalMinor = totalMinor,
+            warrantyMonths = wMonths,
+            warrantyEnd = wEnd,
+            returnDays = rDays,
+            returnBy = rBy,
+            categoryName = classification.category.takeIf { it != "Other" || classification.confidence >= 0.5f },
+            subcategory = classification.subcategory,
+            brand = classification.matchedBrand,
+        )
         return true
     }
 
-    /** The name and quantity at the start of a row, before its price. */
-    private fun rowName(line: String): Row {
-        val prices = moneyOn(line)
+    private fun cleanInlinePolicyTail(name: String): String =
+        name.replace(
+            Regex("""\s*[\(\[]?\b\d{1,2}[\s\-]*(?:yr|yrs|year|years|mo|mos|month|months)\s*(?:warranty|wty|guarantee)?[\)\]]?\s*$""", RegexOption.IGNORE_CASE),
+            "",
+        )
+
+    private fun rowName(line: String, prices: List<MoneyToken>, fractionDigits: Int): Row {
         val firstStart = prices.firstOrNull()?.range?.first ?: line.length
-        val head = stripRowLabels(trimGlyphs(line.substring(0, firstStart)))
+        val safeEnd = firstStart.coerceIn(0, line.length)
+        val head = stripRowLabels(trimGlyphs(line.substring(0, safeEnd)))
         val quantityMatch = trailingQuantity.find(head)
         val quantity = quantityMatch?.groupValues?.get(1)?.toIntOrNull()
         val namePart = if (quantityMatch != null) head.removeRange(quantityMatch.range) else head
-        return Row(itemName(namePart), quantity)
+        return Row(itemName(namePart, fractionDigits), quantity)
     }
 
-    /** "Qty 1 $" → "Qty 1": the glyph belongs to the price, not to the name. */
-    private fun trimGlyphs(text: String): String =
-        text.trimEnd { it.isWhitespace() || currencyGlyphs.contains(it) || it == ':' || it == '#' }
+    private fun trimGlyphs(text: String): String {
+        val strippedSuffix = text.replace(
+            Regex("""(?i)\s*(?:Rs\.?|PKR|INR|CHF|AED|SAR|USD|EUR|GBP|JPY|KRW)\s*$"""),
+            "",
+        )
+        return strippedSuffix.trimEnd { it.isWhitespace() || currencyGlyphs.contains(it) || it == ':' || it == '#' }
             .trim()
+    }
 
     private fun quantityOn(line: String): Int? {
         quantityLabel.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
@@ -959,30 +1222,30 @@ object ReceiptParser {
     private fun stripRowLabels(text: String): String {
         var rest = text.trim()
         while (rest.isNotEmpty()) {
-            val first = rest.substringBefore(' ').trim(':','.','-')
+            val first = rest.substringBefore(' ').trim(':', '.', '-')
             if (first.lowercase(Locale.ROOT) !in rowLabels) return rest
             rest = rest.removePrefix(rest.substringBefore(' ')).trim()
         }
         return rest
     }
 
-    private fun looksLikeProductName(line: String): Boolean {
+    private fun looksLikeProductName(line: String, fractionDigits: Int): Boolean {
         if (line.length !in 2..60) return false
         if (line.count(Char::isLetter) < 2) return false
         if (isProductHeading(line) || looksLikeTableHeader(line)) return false
-        if (moneyOn(line).isNotEmpty()) return false
+        if (moneyOn(line, fractionDigits = fractionDigits).isNotEmpty()) return false
         return true
     }
 
-    /**
-     * A name with its price taken out. Only money-shaped numbers are removed, so a model
-     * number in a name ("WH-1000XM5") survives.
-     */
-    private fun itemName(line: String): String {
+    private fun itemName(line: String, fractionDigits: Int = 2): String {
         var text = quantityPrefix.replace(line, "")
-        moneyOn(text).sortedByDescending { it.range.first }.forEach { token ->
+        moneyOn(text, fractionDigits = fractionDigits).sortedByDescending { it.range.first }.forEach { token ->
             text = text.removeRange(token.range)
         }
+        text = text.replace(
+            Regex("""(?i)\s*(?:Rs\.?|PKR|INR|CHF|AED|SAR)\s*$"""),
+            "",
+        )
         return leaderDots.replace(text, " ")
             .let { whitespace.replace(it, " ") }
             .trim()

@@ -25,11 +25,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     purchaseRepository: PurchaseRepository,
-    deadlineRepository: DeadlineRepository,
+    private val deadlineRepository: DeadlineRepository,
     protectionRepository: ProtectionRepository,
     settingsRepository: SettingsRepository,
     private val clock: Clock,
@@ -57,8 +58,10 @@ class HomeViewModel @Inject constructor(
      */
     data class ProductDeadline(
         val name: String,
+        val returnDeadlineId: Long?,
         val returnDate: LocalDate?,
         val returnDays: Long?,
+        val warrantyDeadlineId: Long?,
         val warrantyDate: LocalDate?,
         val warrantyDays: Long?,
     )
@@ -217,6 +220,12 @@ class HomeViewModel @Inject constructor(
             initialValue = UiState(today = LocalDate.now(clock)),
         )
 
+    fun markDeadlineHandled(deadlineId: Long) {
+        viewModelScope.launch {
+            deadlineRepository.markHandled(deadlineId)
+        }
+    }
+
     private fun buildAttention(
         items: List<DeadlineWithPurchase>,
         warranties: List<com.receiptsense.data.db.entity.WarrantyWithPurchase>,
@@ -286,8 +295,10 @@ class HomeViewModel @Inject constructor(
             val warrantyDate = warrantyDeadline?.dueDate ?: warranty?.endDate
             return ProductDeadline(
                 name = name,
+                returnDeadlineId = returnDeadline?.id,
                 returnDate = returnDeadline?.dueDate,
                 returnDays = daysUntil(returnDeadline?.dueDate),
+                warrantyDeadlineId = warrantyDeadline?.id,
                 warrantyDate = warrantyDate,
                 warrantyDays = daysUntil(warrantyDate),
             )

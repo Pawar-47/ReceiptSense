@@ -334,4 +334,100 @@ class ReceiptParserTest {
     fun `a store number is not a reference`() {
         assertNull(ReceiptParser.parse("SHOP\nStore #108\nTOTAL 42.00", "USD").orderNumber)
     }
+
+    @Test
+    fun `spaced thousands, bare amounts, and slash-dash totals are not inflated or dropped`() {
+        val spaced = ReceiptParser.parse("METRO TECH\nDate 26/12/2026\nRouter   8, 500\nTOTAL Rs. 8,500/-", "USD")
+        assertEquals("PKR", spaced.currencyCode)
+        assertEquals(850000L, spaced.totalMinor)
+        assertEquals(850000L, spaced.items.single().totalMinor)
+
+        val roundUsd = ReceiptParser.parse("SHOP\nMonitor 3,200\nTOTAL $3,200", "USD")
+        assertEquals(320000L, roundUsd.totalMinor)
+
+        val roundJpy = ReceiptParser.parse("TOKYO STORE\nCamera ¥3,200\nTOTAL ¥3,200", "USD")
+        assertEquals("JPY", roundJpy.currencyCode)
+        assertEquals(3200L, roundJpy.totalMinor)
+
+        val fourEightHundred = ReceiptParser.parse("SHOP\nSubtotal $4,800.00\nTotal $4,800", "USD")
+        assertEquals(480000L, fourEightHundred.totalMinor)
+
+        val indianGrouping = ReceiptParser.parse("CROMA\nTOTAL ₹ 1,00,000", "INR")
+        assertEquals("INR", indianGrouping.currencyCode)
+        assertEquals(10000000L, indianGrouping.totalMinor)
+    }
+
+    @Test
+    fun `written word durations and return exchange no-return policies are extracted`() {
+        val sevenDays = ReceiptParser.parse(
+            "TECH MART\n26/12/2026\nKeyboard 45.00\nTOTAL 45.00\nReturn within seven days.\nWarranty: one year.",
+            "USD",
+        )
+        assertEquals(LocalDate.of(2027, 1, 2), sevenDays.returnBy)
+        assertEquals(LocalDate.of(2027, 12, 26), sevenDays.warrantyEnd)
+
+        val returnOrExchange = ReceiptParser.parse(
+            "MEGA STORE\n26/12/2026\nTOTAL 50.00\nReturn or exchange within 30 days.",
+            "USD",
+        )
+        assertEquals(LocalDate.of(2027, 1, 25), returnOrExchange.returnBy)
+        assertEquals(LocalDate.of(2027, 1, 25), returnOrExchange.exchangeBy)
+
+        val exchangeOnly = ReceiptParser.parse(
+            "FASHION HUB\n26/12/2026\nJacket 90.00\nTOTAL 90.00\nExchange within two weeks. Exchange only.",
+            "USD",
+        )
+        assertEquals(LocalDate.of(2027, 1, 9), exchangeOnly.exchangeBy)
+        assertTrue(exchangeOnly.exchangeOnly)
+
+        val noReturn = ReceiptParser.parse(
+            "OUTLET\n26/12/2026\nClearance Coat 60.00\nTOTAL 60.00\nFinal sale. No returns.",
+            "USD",
+        )
+        assertTrue(noReturn.noReturns)
+        assertNull(noReturn.returnBy)
+    }
+
+    @Test
+    fun `all requested receipt date formats parse accurately`() {
+        val expected = LocalDate.of(2026, 12, 26)
+        val formats = listOf(
+            "26 December 2026",
+            "26 Dec 2026",
+            "26th December 2026",
+            "26/12/2026",
+            "12/26/2026",
+            "2026/12/26",
+            "26-12-2026",
+            "2026-12-26",
+        )
+        formats.forEach { formatted ->
+            val parsed = ReceiptParser.parse("STORE\nDate: $formatted\nTOTAL 10.00", "USD")
+            assertEquals("Failed for date format '$formatted'", expected, parsed.date)
+        }
+    }
+
+    @Test
+    fun `multi-item receipt assigns per-item warranties and auto-category`() {
+        val text = """
+            BEST BUY
+            11/18/2026
+            Samsung Laptop 1299.00
+            2 yr warranty
+            Sony Headphones 249.00
+            1 year warranty · Return 14 days
+            TOTAL 1548.00
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(2, parsed.items.size)
+        val laptop = parsed.items[0]
+        val headphones = parsed.items[1]
+        assertEquals(24, laptop.warrantyMonths)
+        assertEquals(LocalDate.of(2028, 11, 18), laptop.warrantyEnd)
+        assertEquals(12, headphones.warrantyMonths)
+        assertEquals(LocalDate.of(2027, 11, 18), headphones.warrantyEnd)
+        assertEquals(14, headphones.returnDays)
+        assertEquals(LocalDate.of(2026, 12, 2), headphones.returnBy)
+        assertTrue(parsed.categoryName in listOf("Electronics", "Computer Hardware"))
+    }
 }

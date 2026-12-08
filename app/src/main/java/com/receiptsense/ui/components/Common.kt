@@ -3,6 +3,7 @@ package com.receiptsense.ui.components
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,21 +20,24 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -42,18 +46,24 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import com.receiptsense.core.util.Money
 import com.receiptsense.ui.icons.AppIcons
 import com.receiptsense.ui.theme.CardShape
 import com.receiptsense.ui.theme.Dimens
-import com.receiptsense.ui.theme.LocalDarkTheme
-import com.receiptsense.ui.theme.extended
 import com.receiptsense.ui.theme.DollarAmountStyle
+import com.receiptsense.ui.theme.LocalComfortableMode
+import com.receiptsense.ui.theme.LocalDarkTheme
+import com.receiptsense.ui.theme.LocalHighContrast
+import com.receiptsense.ui.theme.OneUiCardRadius
+import com.receiptsense.ui.theme.OneUiViewingTitleStyle
+import com.receiptsense.ui.theme.extended
 
 enum class PillTone { Success, Warning, Attention, Urgent, Expired, Neutral, Accent }
 
@@ -65,8 +75,114 @@ fun deadlineTone(daysLeft: Long): PillTone = when {
     else -> PillTone.Success
 }
 
+fun ScrollState.oneUiCollapseProgress(maxScrollPx: Float = 180f): Float =
+    (value / maxScrollPx).coerceIn(0f, 1f)
+
+fun LazyListState.oneUiCollapseProgress(maxScrollPx: Float = 180f): Float =
+    if (firstVisibleItemIndex > 0) 1f else (firstVisibleItemScrollOffset / maxScrollPx).coerceIn(0f, 1f)
+
 /**
- * Clean, subtle OEM status tag with tinted surface and accessible contrast.
+ * Authentic Samsung One UI 9 Collapsing Viewing Header:
+ * Expanded at rest with spacious top viewing room and bold 32sp Galaxy-style title;
+ * smoothly collapses on scroll into a sleek pinned compact bar beside the action icons.
+ */
+@Composable
+fun OneUiCollapsingHeader(
+    title: String,
+    subtitle: String? = null,
+    collapseProgress: Float = 0f,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val progress = collapseProgress.coerceIn(0f, 1f)
+    val viewingAreaHeight = lerp(74.dp, 0.dp, progress)
+    val largeTitleAlpha = (1f - progress * 1.75f).coerceIn(0f, 1f)
+    val compactTitleAlpha = ((progress - 0.35f) / 0.65f).coerceIn(0f, 1f)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        if (viewingAreaHeight > 0.5.dp) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(viewingAreaHeight)
+                    .padding(horizontal = Dimens.pageMargin)
+                    .alpha(largeTitleAlpha),
+                contentAlignment = Alignment.BottomStart,
+            ) {
+                Column(
+                    modifier = Modifier.padding(bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = OneUiViewingTitleStyle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .padding(horizontal = Dimens.pageMargin, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
+            ) {
+                if (onBack != null) {
+                    RoundIconButton(icon = AppIcons.back, label = "Back", onClick = onBack)
+                }
+                if (compactTitleAlpha > 0.02f) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.alpha(compactTitleAlpha),
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
+                content = actions,
+            )
+        }
+
+        if (progress > 0.4f) {
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = (progress - 0.4f) * 0.8f),
+            )
+        }
+    }
+}
+
+/**
+ * Samsung One UI 9 full-capsule status badge.
  */
 @Composable
 fun StatusPill(
@@ -113,13 +229,13 @@ fun StatusPill(
     Surface(
         color = container,
         contentColor = content,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(50),
         modifier = modifier,
     ) {
         Row(
             modifier = Modifier
                 .heightIn(min = 24.dp)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         ) {
@@ -139,7 +255,7 @@ fun StatusPill(
 }
 
 /**
- * Material 3 FilterChip wrapper with 48dp minimum interactive hit target.
+ * One UI capsule FilterChip wrapper with guaranteed 48dp touch target.
  */
 @Composable
 fun SelectablePill(
@@ -160,13 +276,14 @@ fun SelectablePill(
                 overflow = TextOverflow.Ellipsis,
             )
         },
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(50),
         modifier = modifier,
     )
 }
 
 /**
- * Clean OEM elevated surface with ultra-subtle hairline in dark mode and soft elevation in light.
+ * Samsung One UI 9 continuous-corner (26dp) elevated card.
+ * Borderless tonal hierarchy in standard Light/Dark; sharp 1.25dp outline in High-Contrast mode.
  */
 @Composable
 fun ElevatedCard(
@@ -178,12 +295,12 @@ fun ElevatedCard(
         androidx.compose.foundation.layout.PaddingValues(Dimens.gutterLg),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
-    val isDark = LocalDarkTheme.current
-    val border = if (isDark) {
-        BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+    val shape = RoundedCornerShape(OneUiCardRadius)
+    val highContrast = LocalHighContrast.current
+    val border = if (highContrast) {
+        BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant)
     } else {
-        BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        null
     }
     if (onClick != null) {
         Surface(
@@ -193,7 +310,7 @@ fun ElevatedCard(
             color = color,
             contentColor = contentColor,
             border = border,
-            shadowElevation = if (isDark) 0.dp else 1.dp,
+            shadowElevation = 0.dp,
         ) {
             Column(modifier = Modifier.padding(contentPadding), content = content)
         }
@@ -204,30 +321,30 @@ fun ElevatedCard(
             color = color,
             contentColor = contentColor,
             border = border,
-            shadowElevation = if (isDark) 0.dp else 1.dp,
+            shadowElevation = 0.dp,
         ) {
             Column(modifier = Modifier.padding(contentPadding), content = content)
         }
     }
 }
 
-/** One UI / iOS grouped card container with hairline dividers between rows. */
+/** Samsung One UI 9 grouped rounded-26dp list container. */
 @Composable
 fun InsetGroup(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val isDark = LocalDarkTheme.current
+    val highContrast = LocalHighContrast.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(OneUiCardRadius),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = if (isDark) {
-            BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        border = if (highContrast) {
+            BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant)
         } else {
-            BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            null
         },
-        shadowElevation = if (isDark) 0.dp else 1.dp,
+        shadowElevation = 0.dp,
     ) {
         Column { content() }
     }
@@ -250,7 +367,7 @@ fun GroupDivider(modifier: Modifier = Modifier) {
     }
 }
 
-/** Smooth OEM pill-shaped search bar (One UI / iOS style) with 48dp minimum height & clear button. */
+/** Samsung Finder-style pill search bar with 48dp minimum height & clear button. */
 @Composable
 fun OemSearchBar(
     value: String,
@@ -261,17 +378,29 @@ fun OemSearchBar(
     clearTestTag: String = "oem_search_clear",
     onSearch: (() -> Unit)? = null,
 ) {
+    val isDark = LocalDarkTheme.current
+    val highContrast = LocalHighContrast.current
+    val container = if (isDark) {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = container,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        border = if (highContrast) {
+            BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant)
+        } else {
+            null
+        },
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .padding(start = 16.dp, end = 4.dp),
+                .padding(start = 18.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -300,7 +429,7 @@ fun OemSearchBar(
                             Text(
                                 text = placeholder,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -362,23 +491,24 @@ fun ProtectionProgressBar(
     }
 }
 
-/** iOS / One UI style tinted rounded-square icon badge (great for Settings & quick lists). */
+/** Samsung One UI squircle/circle icon badge used in Settings, Bento tiles, and lists. */
 @Composable
 fun OemIconBadge(
     icon: ImageVector,
     containerColor: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 34.dp,
+    size: Dp = 36.dp,
+    isCircle: Boolean = false,
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = if (isCircle) CircleShape else RoundedCornerShape(13.dp),
         color = containerColor,
         contentColor = contentColor,
         modifier = modifier.size(size),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(size * 0.56f))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(size * 0.54f))
         }
     }
 }
@@ -391,14 +521,16 @@ fun SectionHeader(
     onTrailingClick: (() -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f, fill = false),
         )
         if (trailing != null) {
@@ -480,7 +612,7 @@ fun RoundIconButton(
     size: Dp = 42.dp,
     iconSize: Dp = 20.dp,
 ) {
-    val isDark = LocalDarkTheme.current
+    val highContrast = LocalHighContrast.current
     Surface(
         onClick = onClick,
         modifier = modifier
@@ -489,11 +621,12 @@ fun RoundIconButton(
         shape = CircleShape,
         color = container,
         contentColor = tint,
-        border = BorderStroke(
-            0.5.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.4f),
-        ),
-        shadowElevation = if (isDark) 0.dp else 1.dp,
+        border = if (highContrast) {
+            BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant)
+        } else {
+            null
+        },
+        shadowElevation = 0.dp,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = label, modifier = Modifier.size(iconSize))
@@ -520,7 +653,7 @@ fun EmptyState(
     ) {
         if (illustrationRes != null) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 modifier = Modifier.size(width = 184.dp, height = 138.dp),
             ) {
@@ -533,7 +666,7 @@ fun EmptyState(
             }
         } else {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(76.dp),
@@ -567,6 +700,7 @@ fun EmptyState(
     }
 }
 
+/** Samsung One UI 9 full-capsule primary CTA button. */
 @Composable
 fun PrimaryButton(
     label: String,
@@ -575,11 +709,13 @@ fun PrimaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
+    val comfortable = LocalComfortableMode.current
+    val buttonHeight = if (comfortable) 54.dp else Dimens.minTouchTarget
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(Dimens.minTouchTarget),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(buttonHeight),
+        shape = RoundedCornerShape(50),
         color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
@@ -600,6 +736,7 @@ fun PrimaryButton(
     }
 }
 
+/** Samsung One UI 9 full-capsule secondary tonal button. */
 @Composable
 fun SecondaryButton(
     label: String,
@@ -608,11 +745,13 @@ fun SecondaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
+    val comfortable = LocalComfortableMode.current
+    val buttonHeight = if (comfortable) 54.dp else Dimens.minTouchTarget
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(Dimens.minTouchTarget),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(buttonHeight),
+        shape = RoundedCornerShape(50),
         color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.primary,
     ) {
@@ -629,6 +768,44 @@ fun SecondaryButton(
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+/** Accessible 48dp circular completion button inspired by One UI Reminder. */
+@Composable
+fun CircularCheckButton(
+    checked: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val ext = MaterialTheme.extended
+    Box(
+        modifier = modifier.size(48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = if (checked) ext.successContainer else Color.Transparent,
+            contentColor = if (checked) ext.onSuccessContainer else scheme.onSurfaceVariant,
+            border = BorderStroke(
+                width = 1.5.dp,
+                color = if (checked) ext.success else scheme.outline.copy(alpha = 0.7f),
+            ),
+            modifier = Modifier.size(26.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (checked) {
+                    Icon(
+                        AppIcons.check,
+                        contentDescription = contentDescription,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -656,11 +833,16 @@ fun IconBubble(
     container: Color,
     content: Color,
     modifier: Modifier = Modifier,
-    size: androidx.compose.ui.unit.Dp = 40.dp,
+    size: Dp = 40.dp,
 ) {
-    Surface(modifier = modifier.size(size), shape = CardShape, color = container, contentColor = content) {
+    Surface(
+        modifier = modifier.size(size),
+        shape = RoundedCornerShape(14.dp),
+        color = container,
+        contentColor = content,
+    ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(size / 2))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(size * 0.5f))
         }
     }
 }
@@ -668,27 +850,21 @@ fun IconBubble(
 @Composable
 fun Avatar(initials: String, seed: String, modifier: Modifier = Modifier) {
     val palette = listOf(
-        Color(0xFF0A84FF), Color(0xFF30B0C7), Color(0xFFFF9500),
-        Color(0xFFAF52DE), Color(0xFF34C759), Color(0xFF5856D6),
+        Color(0xFF0376F2), Color(0xFF14B8A6), Color(0xFFF59E0B),
+        Color(0xFF8B5CF6), Color(0xFF10B981), Color(0xFF6366F1),
     )
     val color = palette[(seed.hashCode() and 0x7FFFFFFF) % palette.size]
-    Box(
-        modifier = modifier
-            .size(Dimens.thumbSize)
-            .clip(CardShape),
+    Surface(
+        modifier = modifier.size(Dimens.thumbSize),
+        color = color.copy(alpha = 0.16f),
+        contentColor = color,
+        shape = RoundedCornerShape(16.dp),
     ) {
-        Surface(
+        Box(
             modifier = Modifier.fillMaxSize(),
-            color = color.copy(alpha = 0.16f),
-            contentColor = color,
-            shape = CardShape,
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(text = initials, style = MaterialTheme.typography.titleSmall)
-            }
+            Text(text = initials, style = MaterialTheme.typography.titleSmall)
         }
     }
 }
@@ -727,5 +903,70 @@ fun ToneIconButton(
 ) {
     IconButton(onClick = onClick) {
         Icon(icon, contentDescription = label)
+    }
+}
+
+/**
+ * Progressive-disclosure container matching Samsung One UI 9 expandable cards.
+ */
+@Composable
+fun ExpandableSection(
+    title: String,
+    subtitle: String? = null,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ElevatedCard(
+        modifier = modifier,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+    ) {
+        Surface(
+            onClick = onToggle,
+            color = Color.Transparent,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = Dimens.gutterLg, vertical = Dimens.gutterMd),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) AppIcons.expandLess else AppIcons.expandMore,
+                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = Dimens.gutterLg, end = Dimens.gutterLg, bottom = Dimens.gutterLg),
+                verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+                content = content,
+            )
+        }
     }
 }

@@ -15,8 +15,8 @@ which the app has now superseded: the handoff's own files are not part of this r
 
 | Area | State |
 | --- | --- |
-| Design system (colours, type, spacing, shapes) | Ported, light and dark |
-| Database (13 entities, FTS index, foreign keys, indexes) | Complete, schema version 2 (each deadline and warranty can name a product) |
+| Design system (colours, type, spacing, shapes, high contrast, comfortable spacing) | Complete, light and dark |
+| Database (17 entities, FTS index, foreign keys, indexes) | Complete, schema version 3 (product, brand and synonym lexicon tables) |
 | Purchase CRUD, items, archive, delete, timeline | Complete |
 | Deadlines (8 types), statuses, per-deadline reminders | Complete |
 | Reminder engine (AlarmManager + WorkManager repair, boot recovery, snooze, handled) | Complete |
@@ -26,22 +26,24 @@ which the app has now superseded: the handoff's own files are not part of this r
 | Receipt scanning (ML Kit Document Scanner), gallery and PDF import | Complete |
 | OCR reading of up to three pages, rows rebuilt in reading order | Complete |
 | Context-aware receipt parsing (product, merchant, address, totals, references) | Complete |
-| Return windows and warranties read from the receipt (days, years or printed dates) | Complete |
+| Return windows, warranties and exchange windows read from the receipt | Complete |
+| Offline product/brand/synonym catalog (4,300 entries) with classification and autocomplete | Complete |
 | OCR review with editable suggestions and duplicate detection | Complete |
 | Backup and restore (versioned ZIP with `backup.json` + original files) | Complete |
 | Settings, reminder intervals (custom too) and delivery time, theme | Complete |
 | App lock (defers to the device's own credential check, and needs one) | Complete |
 | Pro upgrade via Google Play Billing | Implemented; needs products published in Play Console |
-| Unit tests (reminder policy, money parsing, receipt parsing, settings ranges) | Complete |
+| Unit tests (reminder policy, money, receipt parsing, classification, settings ranges) | Complete |
 | CSV export of every purchase | Complete |
 | Claim-ready PDF report per purchase | Complete |
-| Document viewer | Receipt pages render as thumbnails on the purchase; **full-screen viewing not built** |
+| Full-screen document viewer (a receipt page opens over the app, pinch to zoom) | Complete |
 
 ## Tech stack
 
-Kotlin · Jetpack Compose · Material 3 · Room · Hilt · Coroutines/Flow · Navigation Compose ·
-DataStore · WorkManager · AlarmManager · CameraX (via ML Kit Document Scanner) · ML Kit Text
-Recognition · Google Play Billing · kotlinx.serialization · Coil.
+Kotlin · Jetpack Compose · Material 3 · Room (with FTS4) · Hilt · Coroutines/Flow · Navigation
+Compose · DataStore · WorkManager · AlarmManager · CameraX (via ML Kit Document Scanner) · ML Kit
+Text Recognition · Google Play Billing · kotlinx.serialization · Coil. Classification and
+autocomplete are 100% offline: a bundled catalog and dictionaries, never a network call.
 
 Versions are pinned in `gradle/libs.versions.toml`.
 
@@ -51,9 +53,10 @@ Versions are pinned in `gradle/libs.versions.toml`.
 com.receiptsense
 ├── data
 │   ├── db          Room entities, DAOs, converters, database
-│   ├── repository  Purchase, Deadline, Protection, Settings
+│   ├── repository  Purchase, Deadline, Protection, Settings, OfflineLexicon
 │   └── backup      Versioned portable backup format
 ├── domain
+│   ├── intelligence  Offline catalog, dictionaries and the deterministic classifier
 │   ├── model       Enums and AppSettings
 │   └── reminder    ReminderPolicy (pure) and ReminderEngine (reconciling)
 ├── billing         Google Play Billing wrapper
@@ -162,6 +165,18 @@ com.receiptsense
   rebuilds them from settings, then re-arms the alarms. That is what makes reboots, app
   updates, timezone changes and permission changes recoverable.
 - **Restore rebuilds alarms.** Backups deliberately do not contain reminder rows.
+- **Classification is offline and deterministic.** `offline_catalog.tsv` (products, brands and
+  synonyms) is read into memory once, then mirrored into Room so autocomplete and full-text
+  search can query it; `OfflineClassifier` weighs an exact name, then a two-word phrase, then a
+  single head noun, then token overlap, then the brand, then the merchant, and always returns a
+  category rather than nothing. Nothing is sent anywhere, and the same receipt classifies the
+  same way every time.
+- **A receipt can say "no returns" or "exchange only".** Those clauses are read as meaning, not
+  as a duration: the review shows the policy as printed and the form carries the exchange window
+  next to the return window, so a purchase that can only be exchanged never looks returnable.
+- **Accessibility is a setting, not a guess.** High contrast sharpens borders and secondary
+  labels, and comfortable spacing grows the touch targets; both are stored with the other
+  settings and applied through the theme, so every screen follows them at once.
 - **A damaged settings file is not a crash.** A settings read that fails falls back to the
   defaults, and every value read is brought back into range: the currency must be three letters,
   a reminder offset is a day between 0 and 365, and the hour and minute are a real time of day.

@@ -24,7 +24,7 @@ object Routes {
     const val ARG_CLAIM_ID = "claimId"
     const val ARG_WARRANTY_ID = "warrantyId"
 
-    val topLevel = setOf(HOME, PURCHASES, DEADLINES, CLAIMS, SEARCH)
+    val topLevel = setOf(HOME, PURCHASES, DEADLINES, CLAIMS)
 
     fun addPurchase(purchaseId: Long = 0L) =
         if (purchaseId > 0L) "add-purchase?purchaseId=$purchaseId" else ADD_PURCHASE_BASE

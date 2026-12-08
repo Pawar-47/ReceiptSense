@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,7 +30,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,10 +60,14 @@ import com.receiptsense.domain.model.ClaimType
 import com.receiptsense.ui.components.Avatar
 import com.receiptsense.ui.components.ElevatedCard
 import com.receiptsense.ui.components.EmptyState
+import com.receiptsense.ui.components.FormField
+import com.receiptsense.ui.components.OneUiCollapsingHeader
 import com.receiptsense.ui.components.PillTone
 import com.receiptsense.ui.components.PrimaryButton
+import com.receiptsense.ui.components.RoundIconButton
 import com.receiptsense.ui.components.StatusPill
 import com.receiptsense.ui.components.initialsOf
+import com.receiptsense.ui.components.oneUiCollapseProgress
 import com.receiptsense.ui.icons.AppIcons
 import com.receiptsense.ui.theme.Dimens
 import com.receiptsense.ui.theme.extended
@@ -76,34 +82,34 @@ private enum class ClaimsFilterTab(val label: String) {
 fun ClaimsScreen(
     onOpenClaim: (Long) -> Unit,
     onAddPurchase: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
     viewModel: ClaimsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var filterTab by remember { mutableStateOf(ClaimsFilterTab.All) }
+    val listState = rememberLazyListState()
+    val collapseProgress by remember {
+        derivedStateOf { listState.oneUiCollapseProgress() }
+    }
 
     val showOpen = filterTab == ClaimsFilterTab.All || filterTab == ClaimsFilterTab.Open
     val showResolved = filterTab == ClaimsFilterTab.All || filterTab == ClaimsFilterTab.Resolved
     val hasAnyClaims = state.open.isNotEmpty() || state.resolved.isNotEmpty()
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Dimens.pageMargin, vertical = Dimens.gutterSm),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        OneUiCollapsingHeader(
+            title = "Claims",
+            subtitle = "${state.open.size} active · ${state.resolved.size} resolved",
+            collapseProgress = collapseProgress,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Claims & repairs", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    text = "${state.open.size} active · ${state.resolved.size} resolved",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             FilledTonalButton(
                 onClick = { viewModel.openSheet() },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(50),
                 enabled = state.purchases.isNotEmpty(),
                 modifier = Modifier.testTag("claims_new_button"),
             ) {
@@ -111,6 +117,18 @@ fun ClaimsScreen(
                 Spacer(Modifier.width(Dimens.gutterXs))
                 Text("New claim")
             }
+            RoundIconButton(
+                icon = AppIcons.search,
+                label = "Search vault",
+                onClick = onOpenSearch,
+                modifier = Modifier.testTag("claims_search_button"),
+            )
+            RoundIconButton(
+                icon = AppIcons.settings,
+                label = "Settings",
+                onClick = onOpenSettings,
+                modifier = Modifier.testTag("claims_settings_button"),
+            )
         }
 
         if (hasAnyClaims) {
@@ -166,12 +184,16 @@ fun ClaimsScreen(
             )
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     start = Dimens.pageMargin,
                     end = Dimens.pageMargin,
                     top = Dimens.gutterSm,
-                    bottom = 96.dp,
+                    bottom = 144.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
             ) {
@@ -209,9 +231,9 @@ fun ClaimsScreen(
 private fun SectionLabel(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(top = Dimens.gutterXs),
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = Dimens.gutterXs, start = 6.dp),
     )
 }
 
@@ -227,6 +249,11 @@ private fun ClaimCard(card: ClaimsViewModel.Card, onClick: () -> Unit) {
         ClaimStatus.REJECTED -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.primary
     }
+    val stageLabels = listOf(
+        "Opened",
+        "In review",
+        if (card.claim.status == ClaimStatus.REJECTED) "Rejected" else "Resolved",
+    )
 
     ElevatedCard(onClick = onClick) {
         Row(
@@ -249,7 +276,7 @@ private fun ClaimCard(card: ClaimsViewModel.Card, onClick: () -> Unit) {
                     )
                     Text(
                         text = if (card.claim.referenceNumber.isBlank()) {
-                            "${card.claim.type.label} · ${Dates.format(card.claim.openedDate)}"
+                            "${card.claim.type.label} · ${Dates.formatShort(card.claim.openedDate)}"
                         } else {
                             "Ref ${card.claim.referenceNumber} · ${card.claim.type.label}"
                         },
@@ -272,21 +299,38 @@ private fun ClaimCard(card: ClaimsViewModel.Card, onClick: () -> Unit) {
         }
 
         Spacer(Modifier.height(Dimens.gutterMd))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (step in 1..3) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (step <= activeStep) stepColor
-                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (step in 1..3) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (step <= activeStep) stepColor
+                                else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                stageLabels.forEachIndexed { idx, stage ->
+                    val reached = (idx + 1) <= activeStep
+                    Text(
+                        text = stage,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if ((idx + 1) == activeStep) FontWeight.SemiBold else FontWeight.Normal,
                         ),
-                )
+                        color = if (reached) stepColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 
@@ -328,7 +372,12 @@ private fun NewClaimSheet(
     var typeMenu by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -376,48 +425,41 @@ private fun NewClaimSheet(
                 }
             }
 
-            OutlinedTextField(
+            FormField(
+                label = "What happened?",
                 value = problem,
                 onValueChange = { problem = it },
-                label = { Text("What happened?") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(110.dp),
-                shape = MaterialTheme.shapes.medium,
+                placeholder = "Describe the defect, damage, or issue",
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            FormField(
+                label = "Reference / ticket number",
                 value = reference,
                 onValueChange = { reference = it },
-                label = { Text("Reference / ticket number") },
+                placeholder = "Optional case ID",
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
             )
-            OutlinedTextField(
+            FormField(
+                label = "Support contact or agent",
                 value = contactName,
                 onValueChange = { contactName = it },
-                label = { Text("Support contact or agent") },
+                placeholder = "Optional name",
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
             )
-            OutlinedTextField(
+            FormField(
+                label = "Support phone",
                 value = phone,
                 onValueChange = { phone = it },
-                label = { Text("Support phone") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                keyboardType = KeyboardType.Phone,
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
             )
-            OutlinedTextField(
+            FormField(
+                label = "Support email",
                 value = email,
                 onValueChange = { email = it },
-                label = { Text("Support email") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                keyboardType = KeyboardType.Email,
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
             )
 
             PrimaryButton(
@@ -462,7 +504,7 @@ private fun PickerField(
         Box {
             Surface(
                 onClick = onExpand,
-                shape = MaterialTheme.shapes.medium,
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {

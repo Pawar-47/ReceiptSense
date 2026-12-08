@@ -143,6 +143,7 @@ class ReminderEngine @Inject constructor(
 
     private fun titleFor(type: DeadlineType): String = when (type) {
         DeadlineType.RETURN -> "Return window closing"
+        DeadlineType.EXCHANGE -> "Exchange window closing"
         DeadlineType.WARRANTY -> "Warranty ending"
         DeadlineType.EXTENDED_WARRANTY -> "Extended warranty ending"
         DeadlineType.REPAIR -> "Repair deadline"
@@ -156,7 +157,11 @@ class ReminderEngine @Inject constructor(
         val days = com.receiptsense.core.util.Dates.countdown(dueDate, java.time.LocalDate.now(clock))
         return when (type) {
             DeadlineType.RETURN -> "$purchaseTitle — $days to return it"
+            DeadlineType.EXCHANGE -> "$purchaseTitle — $days to exchange it"
             else -> "$purchaseTitle — $days"
         }
     }
+
+    fun nextReminderLabel(deadline: DeadlineEntity): String =
+        ReminderPolicy.defaultOffsets.firstOrNull()?.let { "$it days before" } ?: "Custom"
 }

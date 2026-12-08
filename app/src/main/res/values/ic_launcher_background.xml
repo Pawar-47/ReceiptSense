@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!--
-      The adaptive icon's background is drawn as a gradient drawable; this is its flat start
-      colour, kept for anything that needs the field on its own.
-    -->
-    <color name="ic_launcher_background">#FFF8FAFC</color>
-</resources>

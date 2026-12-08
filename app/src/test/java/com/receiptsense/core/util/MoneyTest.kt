@@ -53,4 +53,16 @@ class MoneyTest {
         assertEquals("1500", Money.formatInput(1500L, "JPY"))
         assertEquals("1.250", Money.formatInput(1250L, "KWD"))
     }
+
+    @Test
+    fun `spaced thousands and trailing dash slash parse accurately`() {
+        assertEquals(850000L, Money.parseToMinor("8, 500", "PKR"))
+        assertEquals(850000L, Money.parseToMinor("8 500", "PKR"))
+        assertEquals(850000L, Money.parseToMinor("8,500/-", "PKR"))
+        assertEquals(850000L, Money.parseToMinor("Rs. 8,500", "USD"))
+        assertEquals(320000L, Money.parseToMinor("3,200", "USD"))
+        assertEquals(3200L, Money.parseToMinor("3,200", "JPY"))
+        assertEquals(480000L, Money.parseToMinor("4,800", "USD"))
+        assertEquals(10000000L, Money.parseToMinor("1,00,000", "INR"))
+    }
 }

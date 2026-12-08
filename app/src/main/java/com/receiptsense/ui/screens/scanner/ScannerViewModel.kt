@@ -122,12 +122,10 @@ class ScannerViewModel @Inject constructor(
             }
 
             // Every page matters: on an itemised receipt the total is often on the last page.
-            // The copies are read, not the picker's temporary files, so what is read is
-            // exactly what is kept — a gallery grant that has expired cannot blank a page.
+            // The picker's own file is read first, and the copy that is kept is read when that
+            // grant has expired, so a page is never silently lost.
             val text = buildString {
                 uris.take(MAX_OCR_PAGES).forEachIndexed { index, uri ->
-                    // The picker's own file is read first, and the copy that is kept is read
-                    // when that grant has expired, so a page is never silently lost.
                     val page = ocrEngine.recognizeOrEmpty(uri).ifBlank {
                         stored.getOrNull(index)?.let { file ->
                             ocrEngine.recognizeOrEmpty(

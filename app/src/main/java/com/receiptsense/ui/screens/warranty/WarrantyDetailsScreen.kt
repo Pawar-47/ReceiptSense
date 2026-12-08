@@ -1,5 +1,6 @@
 package com.receiptsense.ui.screens.warranty
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,10 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,8 +41,12 @@ import com.receiptsense.domain.model.WarrantyType
 import com.receiptsense.ui.components.DateField
 import com.receiptsense.ui.components.ElevatedCard
 import com.receiptsense.ui.components.EmptyState
-import com.receiptsense.ui.components.IconBubble
+import com.receiptsense.ui.components.FormField
+import com.receiptsense.ui.components.GroupDivider
+import com.receiptsense.ui.components.InsetGroup
+import com.receiptsense.ui.components.OemIconBadge
 import com.receiptsense.ui.components.PillTone
+import com.receiptsense.ui.components.ProtectionProgressBar
 import com.receiptsense.ui.components.RoundIconButton
 import com.receiptsense.ui.components.ScreenHeader
 import com.receiptsense.ui.components.StatusPill
@@ -71,6 +74,7 @@ fun WarrantyDetailsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .imePadding()
             .verticalScroll(rememberScrollState()),
     ) {
@@ -107,94 +111,97 @@ fun WarrantyDetailsScreen(
         }
         if (warranty == null) return@Column
 
+        val end = warranty.endDate
+        val tone = if (end == null) {
+            PillTone.Neutral
+        } else {
+            deadlineTone(ChronoUnit.DAYS.between(state.today, end))
+        }
+
         Column(
             modifier = Modifier.padding(horizontal = Dimens.pageMargin),
             verticalArrangement = Arrangement.spacedBy(Dimens.gutterLg),
         ) {
             ElevatedCard(onClick = { onOpenPurchase(warranty.purchaseId) }) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd)) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f),
                     ) {
-                        IconBubble(
-                            icon = AppIcons.verified,
-                            container = MaterialTheme.extended.successContainer,
-                            content = MaterialTheme.extended.onSuccessContainer,
-                        )
-                        Column {
-                            Text(warranty.type.label, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                warranty.provider.ifBlank { "No provider recorded" },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            OemIconBadge(
+                                icon = AppIcons.verified,
+                                containerColor = MaterialTheme.extended.successContainer,
+                                contentColor = MaterialTheme.extended.onSuccessContainer,
+                                size = 40.dp,
                             )
+                            Column {
+                                Text(warranty.type.label, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    warranty.provider.ifBlank { "No provider recorded" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
+                        StatusPill(
+                            text = when {
+                                end == null -> "No end date"
+                                end.isBefore(state.today) -> "Expired"
+                                else -> Dates.countdown(end, state.today)
+                            },
+                            tone = tone,
+                            icon = AppIcons.schedule,
+                        )
                     }
-                    val end = warranty.endDate
-                    StatusPill(
-                        text = when {
-                            end == null -> "No end date"
-                            end.isBefore(state.today) -> "Expired"
-                            else -> Dates.countdown(end)
-                        },
-                        tone = if (end == null) {
-                            PillTone.Neutral
-                        } else {
-                            deadlineTone(ChronoUnit.DAYS.between(state.today, end))
-                        },
-                        icon = AppIcons.schedule,
-                    )
-                }
 
-                Spacer(Modifier.height(Dimens.gutterMd))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                Spacer(Modifier.height(Dimens.gutterMd))
+                    if (end != null) {
+                        val totalDays = ChronoUnit.DAYS.between(warranty.startDate, end).coerceAtLeast(1L)
+                        val remaining = ChronoUnit.DAYS.between(state.today, end).coerceIn(0L, totalDays)
+                        ProtectionProgressBar(
+                            progress = remaining.toFloat() / totalDays.toFloat(),
+                            tone = tone,
+                        )
+                    }
 
-                Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            "Coverage starts",
+                            "Started ${Dates.format(warranty.startDate)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Text(Dates.format(warranty.startDate), style = MaterialTheme.typography.bodySmall)
+                        if (warranty.serialNumber.isNotBlank()) {
+                            Text(
+                                "S/N ${warranty.serialNumber}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
+
                     DateField(
                         label = "Coverage ends",
                         date = warranty.endDate,
                         onDateChange = viewModel::setEndDate,
                         clearable = true,
                     )
-                    if (warranty.serialNumber.isNotBlank()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                "Serial number",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(warranty.serialNumber, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
                 }
             }
 
-            ElevatedCard {
-                Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
-                    Text("What is covered", style = MaterialTheme.typography.titleMedium)
-                    CoverageRow(label = "Parts", covered = warranty.partsCovered)
-                    CoverageRow(label = "Labour", covered = warranty.labourCovered)
+            Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
+                Text("Coverage", style = MaterialTheme.typography.titleMedium)
+                InsetGroup {
+                    CoverageRow(label = "Parts replacement", covered = warranty.partsCovered)
+                    GroupDivider()
+                    CoverageRow(label = "Labour & service", covered = warranty.labourCovered)
                 }
             }
 
@@ -203,7 +210,7 @@ fun WarrantyDetailsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
                         Text("Terms and notes", style = MaterialTheme.typography.titleMedium)
                         if (warranty.terms.isNotBlank()) {
-                            Text(warranty.terms, style = MaterialTheme.typography.bodySmall)
+                            Text(warranty.terms, style = MaterialTheme.typography.bodyMedium)
                         }
                         if (warranty.notes.isNotBlank()) {
                             Text(
@@ -216,12 +223,6 @@ fun WarrantyDetailsScreen(
                 }
             }
 
-            Text(
-                "Proof of purchase is the purchase record this warranty belongs to, together with any " +
-                    "receipt pages you scanned.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             Spacer(Modifier.height(Dimens.section))
         }
     }
@@ -237,6 +238,7 @@ fun WarrantyDetailsScreen(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             title = { Text("Delete this warranty?") },
             text = { Text("This removes the warranty coverage record and its warranty reminder.") },
             confirmButton = {
@@ -273,6 +275,7 @@ private fun EditWarrantyDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         title = { Text("Edit warranty") },
         text = {
             Column(
@@ -292,13 +295,10 @@ private fun EditWarrantyDialog(
                         )
                     }
                 }
-                OutlinedTextField(
+                FormField(
+                    label = "Provider",
                     value = provider,
                     onValueChange = { provider = it },
-                    label = { Text("Provider") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
                 )
                 DateField(
                     label = "Coverage starts",
@@ -320,27 +320,22 @@ private fun EditWarrantyDialog(
                     Checkbox(checked = labourCovered, onCheckedChange = { labourCovered = it })
                     Text("Labour covered", style = MaterialTheme.typography.bodyMedium)
                 }
-                OutlinedTextField(
+                FormField(
+                    label = "Serial number",
                     value = serialNumber,
                     onValueChange = { serialNumber = it },
-                    label = { Text("Serial number") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
                 )
-                OutlinedTextField(
+                FormField(
+                    label = "Warranty terms",
                     value = terms,
                     onValueChange = { terms = it },
-                    label = { Text("Warranty terms") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
+                    maxLines = 3,
                 )
-                OutlinedTextField(
+                FormField(
+                    label = "Notes",
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Notes") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
+                    maxLines = 3,
                 )
             }
         },
@@ -368,17 +363,28 @@ private fun EditWarrantyDialog(
 @Composable
 private fun CoverageRow(label: String, covered: Boolean) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dimens.gutterLg, vertical = Dimens.gutterMd),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            if (covered) AppIcons.check else AppIcons.close,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = if (covered) MaterialTheme.extended.success else MaterialTheme.colorScheme.outline,
+        OemIconBadge(
+            icon = if (covered) AppIcons.check else AppIcons.close,
+            containerColor = if (covered) {
+                MaterialTheme.extended.successContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
+            contentColor = if (covered) {
+                MaterialTheme.extended.onSuccessContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            size = 28.dp,
         )
         Text(
-            if (covered) "$label covered" else "$label not covered",
+            text = if (covered) "$label covered" else "$label not covered",
             style = MaterialTheme.typography.bodyMedium,
         )
     }

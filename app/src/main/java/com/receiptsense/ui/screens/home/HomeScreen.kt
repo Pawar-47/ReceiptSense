@@ -1,6 +1,8 @@
 package com.receiptsense.ui.screens.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,12 +22,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,10 +53,12 @@ import com.receiptsense.data.db.entity.ClaimEntity
 import com.receiptsense.data.db.entity.PurchaseEntity
 import com.receiptsense.ui.components.AmountText
 import com.receiptsense.ui.components.Avatar
+import com.receiptsense.ui.components.CircularCheckButton
 import com.receiptsense.ui.components.ElevatedCard
 import com.receiptsense.ui.components.EmptyState
 import com.receiptsense.ui.components.InsetGroup
 import com.receiptsense.ui.components.OemIconBadge
+import com.receiptsense.ui.components.OneUiCollapsingHeader
 import com.receiptsense.ui.components.PillTone
 import com.receiptsense.ui.components.ProtectionProgressBar
 import com.receiptsense.ui.components.RoundIconButton
@@ -56,6 +66,7 @@ import com.receiptsense.ui.components.SectionHeader
 import com.receiptsense.ui.components.StatusPill
 import com.receiptsense.ui.components.deadlineTone
 import com.receiptsense.ui.components.initialsOf
+import com.receiptsense.ui.components.oneUiCollapseProgress
 import com.receiptsense.ui.icons.AppIcons
 import com.receiptsense.ui.theme.DarkHeroGradientEnd
 import com.receiptsense.ui.theme.DarkHeroGradientStart
@@ -64,7 +75,9 @@ import com.receiptsense.ui.theme.DollarAmountStyle
 import com.receiptsense.ui.theme.HeroAmountStyle
 import com.receiptsense.ui.theme.HeroGradientEnd
 import com.receiptsense.ui.theme.HeroGradientStart
+import com.receiptsense.ui.theme.LocalComfortableMode
 import com.receiptsense.ui.theme.LocalDarkTheme
+import com.receiptsense.ui.theme.LocalHighContrast
 import com.receiptsense.ui.theme.extended
 import java.time.LocalDate
 
@@ -76,135 +89,166 @@ fun HomeScreen(
     onOpenDeadlines: (String?) -> Unit,
     onOpenClaims: () -> Unit,
     onOpenClaim: (Long) -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val latest = state.recent.firstOrNull()?.purchase
+    val comfortable = LocalComfortableMode.current
+    val sectionGap = if (comfortable) Dimens.gutterXl else Dimens.gutterLg
+    val scrollState = rememberScrollState()
+    val collapseProgress by remember {
+        derivedStateOf { scrollState.oneUiCollapseProgress() }
+    }
+
+    val statusSubtitle = when {
+        state.purchaseCount == 0 -> "Private offline vault · On this device"
+        state.attentionCount == 0 -> "All clear · ${state.purchaseCount} protected offline"
+        state.attentionCount == 1 -> "1 deadline closing soon · Stored offline"
+        else -> "${state.attentionCount} deadlines closing soon · Stored offline"
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        HomeHeader(
-            greeting = state.greeting,
-            attentionCount = state.attentionCount,
-            purchaseCount = state.purchaseCount,
-            onOpenSettings = onOpenSettings,
-        )
-
-        if (state.isEmpty && !state.loading) {
-            EmptyState(
-                icon = AppIcons.shield,
-                illustrationRes = R.drawable.img_vault_shield_1796579267878,
-                title = "Your protection vault is ready",
-                message = "Scan a receipt or import a PDF to track return windows, warranties, and claims offline.",
-                actionLabel = "Scan first receipt",
-                onAction = onAddPurchase,
+        OneUiCollapsingHeader(
+            title = state.greeting,
+            subtitle = statusSubtitle,
+            collapseProgress = collapseProgress,
+        ) {
+            RoundIconButton(
+                icon = AppIcons.search,
+                label = "Search vault",
+                onClick = onOpenSearch,
+                modifier = Modifier.testTag("home_search_button"),
             )
-        } else {
-            Column(
-                modifier = Modifier.padding(
-                    start = Dimens.pageMargin,
-                    end = Dimens.pageMargin,
-                    top = Dimens.gutterXs,
-                    bottom = 96.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(Dimens.gutterXl),
-            ) {
-                VaultHeroCard(
-                    state = state,
-                    latest = latest,
-                    onScanReceipt = onAddPurchase,
-                    onOpenLatest = { latest?.let { onOpenPurchase(it.id) } },
-                    onOpenVault = onOpenPurchases,
-                )
+            RoundIconButton(
+                icon = AppIcons.settings,
+                label = "Settings",
+                onClick = onOpenSettings,
+                modifier = Modifier.testTag("home_settings_button"),
+            )
+        }
 
-                BentoMetricGrid(
-                    state = state,
-                    onOpenPurchases = onOpenPurchases,
-                    onOpenDeadlines = onOpenDeadlines,
-                    onOpenClaims = onOpenClaims,
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(scrollState),
+        ) {
+            if (state.isEmpty && !state.loading) {
+                EmptyState(
+                    icon = AppIcons.shield,
+                    illustrationRes = R.drawable.img_vault_shield_1796579267878,
+                    title = "Your protection vault is ready",
+                    message = "Scan a receipt or import a PDF to track return windows, warranties, and claims offline.",
+                    actionLabel = "Scan first receipt",
+                    onAction = onAddPurchase,
                 )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(
+                            start = Dimens.pageMargin,
+                            end = Dimens.pageMargin,
+                            top = Dimens.gutterSm,
+                            bottom = 144.dp,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(sectionGap),
+                ) {
+                    QuickSearchTrigger(onClick = onOpenSearch)
 
-                NeedsAttention(
-                    items = state.attention,
-                    count = state.attentionCount,
-                    onOpenPurchase = onOpenPurchase,
-                    onOpenAll = { onOpenDeadlines(null) },
-                )
+                    VaultHeroPass(
+                        state = state,
+                        latest = latest,
+                        onScanReceipt = onAddPurchase,
+                        onOpenLatest = { latest?.let { onOpenPurchase(it.id) } },
+                        onOpenVault = onOpenPurchases,
+                    )
 
-                if (state.activeClaims.isNotEmpty()) {
-                    ActiveClaimsSection(
-                        claims = state.activeClaims,
-                        totalOpen = state.openClaimCount,
-                        onOpenClaim = onOpenClaim,
-                        onOpenAll = onOpenClaims,
+                    QuickSummaryStrip(
+                        state = state,
+                        onOpenPurchases = onOpenPurchases,
+                        onOpenDeadlines = onOpenDeadlines,
+                        onOpenClaims = onOpenClaims,
+                    )
+
+                    NeedsAttentionSection(
+                        items = state.attention,
+                        count = state.attentionCount,
+                        onOpenPurchase = onOpenPurchase,
+                        onMarkHandled = viewModel::markDeadlineHandled,
+                        onOpenAll = { onOpenDeadlines(null) },
+                    )
+
+                    if (state.activeClaims.isNotEmpty()) {
+                        ActiveClaimsSection(
+                            claims = state.activeClaims,
+                            totalOpen = state.openClaimCount,
+                            onOpenClaim = onOpenClaim,
+                            onOpenAll = onOpenClaims,
+                        )
+                    }
+
+                    RecentPurchases(
+                        purchases = state.recent,
+                        count = state.purchaseCount,
+                        onOpenPurchase = onOpenPurchase,
+                        onOpenAll = onOpenPurchases,
                     )
                 }
-
-                RecentPurchases(
-                    purchases = state.recent,
-                    count = state.purchaseCount,
-                    onOpenPurchase = onOpenPurchase,
-                    onOpenAll = onOpenPurchases,
-                )
             }
         }
     }
 }
 
 @Composable
-private fun HomeHeader(
-    greeting: String,
-    attentionCount: Int,
-    purchaseCount: Int,
-    onOpenSettings: () -> Unit,
-) {
-    Row(
+private fun QuickSearchTrigger(onClick: () -> Unit) {
+    val highContrast = LocalHighContrast.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = if (highContrast) {
+            BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant)
+        } else {
+            null
+        },
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Dimens.pageMargin, vertical = Dimens.gutterMd),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .heightIn(min = 48.dp)
+            .testTag("home_search_bar"),
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = greeting,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Icon(
+                imageVector = AppIcons.search,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = when {
-                    purchaseCount == 0 -> "Private offline vault · On this device"
-                    attentionCount == 0 -> "All clear · $purchaseCount protected offline"
-                    attentionCount == 1 -> "1 deadline closing soon · Stored offline"
-                    else -> "$attentionCount deadlines closing soon · Stored offline"
-                },
-                style = MaterialTheme.typography.bodySmall,
+                text = "Search receipts, products, or serials…",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-
-        RoundIconButton(
-            icon = AppIcons.settings,
-            label = "Settings",
-            onClick = onOpenSettings,
-            modifier = Modifier.testTag("home_settings_button"),
-        )
     }
 }
 
 @Composable
-private fun VaultHeroCard(
+private fun VaultHeroPass(
     state: HomeViewModel.UiState,
     latest: PurchaseEntity?,
     onScanReceipt: () -> Unit,
@@ -220,32 +264,29 @@ private fun VaultHeroCard(
         },
     )
 
-    Surface(
-        onClick = onOpenVault,
-        shape = RoundedCornerShape(24.dp),
-        color = Color.Transparent,
-        contentColor = Color.White,
-        shadowElevation = if (isDark) 0.dp else 4.dp,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(28.dp))
             .background(gradient)
             .drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
-                        center = Offset(size.width * 0.88f, size.height * 0.12f),
-                        radius = size.width * 0.6f,
+                        colors = listOf(Color.White.copy(alpha = 0.18f), Color.Transparent),
+                        center = Offset(size.width * 0.88f, size.height * 0.14f),
+                        radius = size.width * 0.62f,
                     ),
-                    center = Offset(size.width * 0.88f, size.height * 0.12f),
-                    radius = size.width * 0.6f,
+                    center = Offset(size.width * 0.88f, size.height * 0.14f),
+                    radius = size.width * 0.62f,
                 )
-            },
+            }
+            .clickable(onClick = onOpenVault),
     ) {
-        Column(
-            modifier = Modifier.padding(Dimens.gutterXl),
-            verticalArrangement = Arrangement.spacedBy(Dimens.gutterLg),
-        ) {
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            Column(
+                modifier = Modifier.padding(Dimens.gutterXl),
+                verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -257,33 +298,67 @@ private fun VaultHeroCard(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.18f),
-                        modifier = Modifier.size(28.dp),
+                        color = Color.White.copy(alpha = 0.2f),
+                        modifier = Modifier.size(30.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 AppIcons.shieldFilled,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
                     Text(
-                        text = "Protected vault value",
+                        text = "Protected vault",
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.9f),
+                        color = Color.White.copy(alpha = 0.94f),
                     )
                 }
-                Icon(
-                    AppIcons.chevronRight,
-                    contentDescription = "View all purchases",
-                    tint = Color.White.copy(alpha = 0.75f),
-                    modifier = Modifier.size(20.dp),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (state.warrantyCount > 0 || state.returnCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.18f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF7CF7B0)),
+                                )
+                                Text(
+                                    text = buildString {
+                                        if (state.warrantyCount > 0) append("${state.warrantyCount} active")
+                                        if (state.warrantyCount > 0 && state.returnCount > 0) append(" · ")
+                                        if (state.returnCount > 0) append("${state.returnCount} returns")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    Icon(
+                        AppIcons.chevronRight,
+                        contentDescription = "Open vault",
+                        tint = Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = Money.format(state.protectedMinor, state.currency),
                     style = HeroAmountStyle,
@@ -293,7 +368,7 @@ private fun VaultHeroCard(
                     Text(
                         text = "Also tracking ${state.otherCurrencySummary}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.82f),
+                        color = Color.White.copy(alpha = 0.85f),
                     )
                 }
             }
@@ -304,11 +379,12 @@ private fun VaultHeroCard(
             ) {
                 Surface(
                     onClick = onScanReceipt,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(50),
                     color = Color.White,
                     contentColor = HeroGradientStart,
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("home_scan_cta"),
                 ) {
                     Row(
@@ -319,7 +395,7 @@ private fun VaultHeroCard(
                         Icon(AppIcons.camera, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(
                             text = "Scan receipt",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                         )
                     }
@@ -327,11 +403,12 @@ private fun VaultHeroCard(
                 if (latest != null) {
                     Surface(
                         onClick = onOpenLatest,
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(50),
+                        color = Color.White.copy(alpha = 0.18f),
                         contentColor = Color.White,
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .testTag("open_latest_receipt_button"),
                     ) {
                         Row(
@@ -351,11 +428,12 @@ private fun VaultHeroCard(
                 }
             }
         }
+        }
     }
 }
 
 @Composable
-private fun BentoMetricGrid(
+private fun QuickSummaryStrip(
     state: HomeViewModel.UiState,
     onOpenPurchases: () -> Unit,
     onOpenDeadlines: (String?) -> Unit,
@@ -363,7 +441,7 @@ private fun BentoMetricGrid(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
-            BentoMetricTile(
+            SummaryTile(
                 value = "${state.purchaseCount}",
                 label = if (state.purchaseCount == 1) "Purchase" else "Purchases",
                 icon = AppIcons.purchasesFilled,
@@ -374,7 +452,7 @@ private fun BentoMetricGrid(
                     .testTag("metric_purchases"),
                 onClick = onOpenPurchases,
             )
-            BentoMetricTile(
+            SummaryTile(
                 value = "${state.warrantyCount}",
                 label = if (state.warrantyCount == 1) "Warranty" else "Warranties",
                 icon = AppIcons.verifiedFilled,
@@ -387,7 +465,7 @@ private fun BentoMetricGrid(
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
-            BentoMetricTile(
+            SummaryTile(
                 value = "${state.returnCount}",
                 label = if (state.returnCount == 1) "Return open" else "Returns open",
                 icon = AppIcons.deadlinesFilled,
@@ -398,7 +476,7 @@ private fun BentoMetricGrid(
                     .testTag("metric_returns"),
                 onClick = { onOpenDeadlines("RETURNS") },
             )
-            BentoMetricTile(
+            SummaryTile(
                 value = "${state.openClaimCount}",
                 label = if (state.openClaimCount == 1) "Open claim" else "Open claims",
                 icon = AppIcons.claimsFilled,
@@ -414,7 +492,7 @@ private fun BentoMetricGrid(
 }
 
 @Composable
-private fun BentoMetricTile(
+private fun SummaryTile(
     value: String,
     label: String,
     icon: ImageVector,
@@ -430,37 +508,37 @@ private fun BentoMetricTile(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OemIconBadge(
                 icon = icon,
                 containerColor = iconContainer,
                 contentColor = iconTint,
-                size = 36.dp,
+                size = 38.dp,
+                isCircle = true,
             )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Icon(
                 AppIcons.chevronRight,
                 contentDescription = null,
@@ -472,22 +550,25 @@ private fun BentoMetricTile(
 }
 
 @Composable
-private fun NeedsAttention(
+private fun NeedsAttentionSection(
     items: List<HomeViewModel.AttentionItem>,
     count: Int,
     onOpenPurchase: (Long) -> Unit,
+    onMarkHandled: (Long) -> Unit,
     onOpenAll: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "Needs attention",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (items.isEmpty()) {
                 StatusPill(
@@ -518,7 +599,8 @@ private fun NeedsAttention(
                         icon = AppIcons.checkCircle,
                         containerColor = MaterialTheme.extended.successContainer,
                         contentColor = MaterialTheme.extended.onSuccessContainer,
-                        size = 42.dp,
+                        size = 40.dp,
+                        isCircle = true,
                     )
                     Column {
                         Text("Nothing urgent", style = MaterialTheme.typography.titleMedium)
@@ -532,7 +614,11 @@ private fun NeedsAttention(
             }
         } else {
             items.forEach { item ->
-                AttentionCard(item = item, onClick = { onOpenPurchase(item.purchaseId) })
+                AttentionCard(
+                    item = item,
+                    onOpenPurchase = { onOpenPurchase(item.purchaseId) },
+                    onMarkHandled = onMarkHandled,
+                )
             }
         }
     }
@@ -556,7 +642,7 @@ private fun ActiveClaimsSection(
                 if (index > 0) {
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                        modifier = Modifier.padding(start = Dimens.gutterLg),
+                        modifier = Modifier.padding(start = 72.dp),
                     )
                 }
                 Surface(
@@ -581,6 +667,7 @@ private fun ActiveClaimsSection(
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.primary,
                                 size = 40.dp,
+                                isCircle = true,
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
@@ -611,11 +698,15 @@ private fun ActiveClaimsSection(
 }
 
 @Composable
-private fun AttentionCard(item: HomeViewModel.AttentionItem, onClick: () -> Unit) {
+private fun AttentionCard(
+    item: HomeViewModel.AttentionItem,
+    onOpenPurchase: () -> Unit,
+    onMarkHandled: (Long) -> Unit,
+) {
     val activeProducts = item.products.filter { it.returnDate != null || it.warrantyDate != null }
         .ifEmpty { item.products.take(1) }
 
-    ElevatedCard(onClick = onClick) {
+    ElevatedCard(onClick = onOpenPurchase) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
@@ -663,14 +754,20 @@ private fun AttentionCard(item: HomeViewModel.AttentionItem, onClick: () -> Unit
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                     )
                 }
-                ProductDeadlineRow(product = product)
+                ProductDeadlineRow(
+                    product = product,
+                    onMarkHandled = onMarkHandled,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ProductDeadlineRow(product: HomeViewModel.ProductDeadline) {
+private fun ProductDeadlineRow(
+    product: HomeViewModel.ProductDeadline,
+    onMarkHandled: (Long) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
         Text(
             text = product.name,
@@ -679,10 +776,24 @@ private fun ProductDeadlineRow(product: HomeViewModel.ProductDeadline) {
             overflow = TextOverflow.Ellipsis,
         )
         if (product.returnDate != null && product.returnDays != null) {
-            DeadlineMeterRow(label = "Return window", date = product.returnDate, days = product.returnDays, windowDays = 30f)
+            DeadlineMeterRow(
+                label = "Return window",
+                date = product.returnDate,
+                days = product.returnDays,
+                windowDays = 30f,
+                deadlineId = product.returnDeadlineId,
+                onMarkHandled = onMarkHandled,
+            )
         }
         if (product.warrantyDate != null && product.warrantyDays != null) {
-            DeadlineMeterRow(label = "Warranty", date = product.warrantyDate, days = product.warrantyDays, windowDays = 90f)
+            DeadlineMeterRow(
+                label = "Warranty",
+                date = product.warrantyDate,
+                days = product.warrantyDays,
+                windowDays = 90f,
+                deadlineId = product.warrantyDeadlineId,
+                onMarkHandled = onMarkHandled,
+            )
         }
     }
 }
@@ -693,30 +804,48 @@ private fun DeadlineMeterRow(
     date: LocalDate,
     days: Long,
     windowDays: Float,
+    deadlineId: Long?,
+    onMarkHandled: (Long) -> Unit,
 ) {
     val tone = deadlineTone(days)
     val progress = if (days <= 0L) 0.04f else (days.toFloat() / windowDays).coerceIn(0.06f, 1f)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "$label · ${Dates.formatShort(date)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(Dimens.gutterSm))
-            StatusPill(
-                text = if (days < 0) "Passed" else Dates.countdownShort(date),
-                tone = tone,
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
+    ) {
+        if (deadlineId != null) {
+            CircularCheckButton(
+                checked = false,
+                contentDescription = "Mark $label done",
+                onClick = { onMarkHandled(deadlineId) },
             )
         }
-        ProtectionProgressBar(progress = progress, tone = tone)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "$label · ${Dates.formatShort(date)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(Dimens.gutterSm))
+                StatusPill(
+                    text = if (days < 0) "Passed" else Dates.countdownShort(date),
+                    tone = tone,
+                )
+            }
+            ProtectionProgressBar(progress = progress, tone = tone)
+        }
     }
 }
 
@@ -739,7 +868,7 @@ private fun RecentPurchases(
                 if (index > 0) {
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                        modifier = Modifier.padding(start = Dimens.gutterLg),
+                        modifier = Modifier.padding(start = 76.dp),
                     )
                 }
                 RecentPurchaseRow(

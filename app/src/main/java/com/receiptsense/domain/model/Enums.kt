@@ -3,6 +3,7 @@ package com.receiptsense.domain.model
 /** The kind of deadline a purchase carries. */
 enum class DeadlineType {
     RETURN,
+    EXCHANGE,
     WARRANTY,
     EXTENDED_WARRANTY,
     REPAIR,
@@ -15,6 +16,7 @@ enum class DeadlineType {
     val label: String
         get() = when (this) {
             RETURN -> "Return"
+            EXCHANGE -> "Exchange"
             WARRANTY -> "Warranty"
             EXTENDED_WARRANTY -> "Extended warranty"
             REPAIR -> "Repair"

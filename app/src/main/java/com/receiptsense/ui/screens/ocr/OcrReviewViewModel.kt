@@ -1,6 +1,7 @@
 package com.receiptsense.ui.screens.ocr
 
 import androidx.lifecycle.ViewModel
+import com.receiptsense.domain.intelligence.OfflineDictionaries
 import com.receiptsense.scanner.ScanSession
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -13,6 +14,8 @@ class OcrReviewViewModel @Inject constructor(
 
     val draft: StateFlow<ScanSession.Draft> = scanSession.draft
 
+    val categoryOptions: List<String> = OfflineDictionaries.canonicalCategories.map { it.name }
+
     fun setTitle(value: String) = scanSession.update { it.copy(title = value) }
 
     fun setMerchant(value: String) = scanSession.update { it.copy(merchant = value) }
@@ -24,6 +27,8 @@ class OcrReviewViewModel @Inject constructor(
     fun setCurrency(value: String) = scanSession.update { it.copy(currencyCode = value) }
 
     fun setOrderNumber(value: String) = scanSession.update { it.copy(orderNumber = value) }
+
+    fun setCategoryName(value: String) = scanSession.update { it.copy(suggestedCategoryName = value) }
 
     fun discard() = scanSession.clear()
 }

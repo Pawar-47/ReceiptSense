@@ -197,7 +197,7 @@ class DeadlinesViewModel @Inject constructor(
 
     private fun matches(type: DeadlineType, filter: Filter): Boolean = when (filter) {
         Filter.All -> true
-        Filter.Returns -> type == DeadlineType.RETURN
+        Filter.Returns -> type == DeadlineType.RETURN || type == DeadlineType.EXCHANGE
         Filter.Warranties -> type == DeadlineType.WARRANTY || type == DeadlineType.EXTENDED_WARRANTY
         Filter.Repairs -> type == DeadlineType.REPAIR || type == DeadlineType.MAINTENANCE
         Filter.Subscriptions -> type == DeadlineType.SUBSCRIPTION_RENEWAL

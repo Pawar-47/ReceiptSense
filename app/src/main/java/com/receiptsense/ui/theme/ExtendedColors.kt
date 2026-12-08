@@ -71,3 +71,9 @@ val LocalExtendedColors = staticCompositionLocalOf { LightExtendedColors }
 
 /** True when the dark scheme is in force, for the few surfaces that flip between tonal roles. */
 val LocalDarkTheme = staticCompositionLocalOf { false }
+
+/** High-contrast borders and sharpened secondary labels for accessibility. */
+val LocalHighContrast = staticCompositionLocalOf { false }
+
+/** Larger touch targets and extra breathing room for one-handed accessibility. */
+val LocalComfortableMode = staticCompositionLocalOf { false }

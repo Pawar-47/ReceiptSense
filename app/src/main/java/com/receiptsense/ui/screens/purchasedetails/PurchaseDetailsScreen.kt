@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +35,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -74,11 +74,15 @@ import com.receiptsense.data.db.entity.ActivityEventEntity
 import com.receiptsense.data.db.entity.PurchaseItemEntity
 import com.receiptsense.data.db.entity.ReceiptDocumentEntity
 import com.receiptsense.domain.model.ClaimStatus
+import com.receiptsense.domain.model.DeadlineType
 import com.receiptsense.domain.model.WarrantyType
 import com.receiptsense.ui.components.Avatar
+import com.receiptsense.ui.components.CircularCheckButton
 import com.receiptsense.ui.components.DateField
 import com.receiptsense.ui.components.ElevatedCard
 import com.receiptsense.ui.components.EmptyState
+import com.receiptsense.ui.components.ExpandableSection
+import com.receiptsense.ui.components.FormField
 import com.receiptsense.ui.components.IconBubble
 import com.receiptsense.ui.components.InsetGroup
 import com.receiptsense.ui.components.OemIconBadge
@@ -122,6 +126,11 @@ fun PurchaseDetailsScreen(
     var editingDeadline by remember { mutableStateOf<PurchaseDetailsViewModel.DeadlineRow?>(null) }
     var showWarrantyDialog by remember { mutableStateOf(false) }
     var previewDocument by remember { mutableStateOf<ReceiptDocumentEntity?>(null) }
+    var docsExpanded by remember(state.documents.size, state.attachments.size) {
+        mutableStateOf(state.documents.isNotEmpty() || state.attachments.isNotEmpty())
+    }
+    var timelineExpanded by remember { mutableStateOf(false) }
+    var ocrExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(actionMessage) {
         actionMessage?.let { msg ->
@@ -143,7 +152,11 @@ fun PurchaseDetailsScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
         Column(modifier = Modifier.fillMaxSize()) {
             ScreenHeader(
                 title = state.purchase?.let { purchase ->
@@ -330,6 +343,16 @@ fun PurchaseDetailsScreen(
                                         modifier = Modifier.padding(start = Dimens.gutterLg),
                                     )
                                 }
+                                val itemDeadlines = state.deadlines.filter { it.deadline.purchaseItemId == item.id }
+                                val itemWarranty = state.warranties
+                                    .filter { it.purchaseItemId == item.id }
+                                    .maxByOrNull { it.endDate ?: LocalDate.MIN }
+                                val returnRow = itemDeadlines.firstOrNull {
+                                    it.deadline.type == DeadlineType.RETURN || it.deadline.type == DeadlineType.EXCHANGE
+                                }
+                                val warrantyRow = itemDeadlines.firstOrNull {
+                                    it.deadline.type == DeadlineType.WARRANTY || it.deadline.type == DeadlineType.EXTENDED_WARRANTY
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -353,6 +376,27 @@ fun PurchaseDetailsScreen(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
+                                        }
+                                        val warrantyEnd = warrantyRow?.deadline?.dueDate ?: itemWarranty?.endDate
+                                        if (returnRow != null || warrantyEnd != null) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                if (returnRow != null) {
+                                                    StatusPill(
+                                                        text = "Return ${Dates.countdownShort(returnRow.deadline.dueDate)}",
+                                                        tone = deadlineTone(returnRow.days),
+                                                    )
+                                                }
+                                                if (warrantyEnd != null) {
+                                                    val wDays = ChronoUnit.DAYS.between(state.today, warrantyEnd)
+                                                    StatusPill(
+                                                        text = if (wDays < 0) "Warranty ended" else "Warranty ${Dates.formatShort(warrantyEnd)}",
+                                                        tone = if (wDays < 0) PillTone.Neutral else deadlineTone(wDays),
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                     Spacer(Modifier.width(Dimens.gutterMd))
@@ -486,14 +530,18 @@ fun PurchaseDetailsScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = Dimens.gutterLg, top = Dimens.gutterMd, bottom = Dimens.gutterMd, end = Dimens.gutterXs),
+                                            .padding(start = 6.dp, top = Dimens.gutterMd, bottom = Dimens.gutterMd, end = Dimens.gutterLg),
                                         verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
+                                            CircularCheckButton(
+                                                checked = false,
+                                                contentDescription = "Mark handled",
+                                                onClick = { viewModel.markDeadlineHandled(row.deadline.id) },
+                                            )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = state.items
@@ -515,21 +563,14 @@ fun PurchaseDetailsScreen(
                                             }
                                             Spacer(Modifier.width(Dimens.gutterSm))
                                             StatusPill(
-                                                text = Dates.countdown(row.deadline.dueDate),
+                                                text = Dates.countdownShort(row.deadline.dueDate),
                                                 tone = tone,
                                             )
-                                            IconButton(onClick = { viewModel.markDeadlineHandled(row.deadline.id) }) {
-                                                Icon(
-                                                    AppIcons.check,
-                                                    contentDescription = "Mark handled",
-                                                    tint = MaterialTheme.extended.success,
-                                                )
-                                            }
                                         }
                                         ProtectionProgressBar(
                                             progress = progress,
                                             tone = tone,
-                                            modifier = Modifier.padding(end = Dimens.gutterMd),
+                                            modifier = Modifier.padding(start = 48.dp),
                                         )
                                     }
                                 }
@@ -672,51 +713,42 @@ fun PurchaseDetailsScreen(
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Documents", style = MaterialTheme.typography.titleMedium)
-                        val summary = listOfNotNull(
-                            state.documents.size.takeIf { it > 0 }?.let { count(it, "receipt page") },
-                            state.attachments.size.takeIf { it > 0 }?.let { count(it, "attachment") },
-                        ).joinToString(" · ").ifEmpty { "None attached" }
-                        Text(
-                            text = summary,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                val docsSummary = listOfNotNull(
+                    state.documents.size.takeIf { it > 0 }?.let { count(it, "receipt page") },
+                    state.attachments.size.takeIf { it > 0 }?.let { count(it, "attachment") },
+                ).joinToString(" · ").ifEmpty { "None attached" }
+
+                ExpandableSection(
+                    title = "Receipt pages & files",
+                    subtitle = docsSummary,
+                    expanded = docsExpanded,
+                    onToggle = { docsExpanded = !docsExpanded },
+                ) {
                     if (state.documents.isEmpty() && state.attachments.isEmpty()) {
-                        ElevatedCard {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                IconBubble(
-                                    icon = AppIcons.document,
-                                    container = MaterialTheme.colorScheme.surfaceContainer,
-                                    content = MaterialTheme.colorScheme.onSurface,
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconBubble(
+                                icon = AppIcons.document,
+                                container = MaterialTheme.colorScheme.surfaceContainer,
+                                content = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Column {
+                                Text("No receipt attached", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Scan the receipt or attach a warranty PDF so the original stays here.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                Column {
-                                    Text("No receipt attached", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        "Scan the receipt or attach a warranty PDF so the original stays here.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
                             }
                         }
                     } else {
-                        InsetGroup {
+                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs)) {
                             state.documents.forEachIndexed { index, document ->
                                 if (index > 0) {
                                     HorizontalDivider(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                                        modifier = Modifier.padding(start = Dimens.gutterLg),
                                     )
                                 }
                                 val isImage = document.mimeType.startsWith("image/")
@@ -739,7 +771,7 @@ fun PurchaseDetailsScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = Dimens.gutterLg, top = Dimens.gutterMd, bottom = Dimens.gutterMd, end = Dimens.gutterXs),
+                                            .padding(vertical = Dimens.gutterSm),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -753,7 +785,7 @@ fun PurchaseDetailsScreen(
                                                     model = File(filesDir, document.storagePath),
                                                     contentDescription = "Receipt page ${document.pageIndex + 1}",
                                                     modifier = Modifier
-                                                        .size(56.dp)
+                                                        .size(52.dp)
                                                         .clip(RoundedCornerShape(8.dp)),
                                                     contentScale = ContentScale.Crop,
                                                 )
@@ -762,7 +794,7 @@ fun PurchaseDetailsScreen(
                                                     icon = AppIcons.pdf,
                                                     container = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f),
                                                     content = MaterialTheme.colorScheme.tertiary,
-                                                    size = 56.dp,
+                                                    size = 52.dp,
                                                 )
                                             }
                                             Column {
@@ -791,7 +823,6 @@ fun PurchaseDetailsScreen(
                                 if (index > 0 || state.documents.isNotEmpty()) {
                                     HorizontalDivider(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                                        modifier = Modifier.padding(start = Dimens.gutterLg),
                                     )
                                 }
                                 Surface(
@@ -809,7 +840,7 @@ fun PurchaseDetailsScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = Dimens.gutterLg, top = Dimens.gutterMd, bottom = Dimens.gutterMd, end = Dimens.gutterXs),
+                                            .padding(vertical = Dimens.gutterSm),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -851,9 +882,28 @@ fun PurchaseDetailsScreen(
                     }
                 }
 
+                if (purchase.ocrText.isNotBlank()) {
+                    ExpandableSection(
+                        title = "Extracted receipt text",
+                        subtitle = "Offline OCR scan text",
+                        expanded = ocrExpanded,
+                        onToggle = { ocrExpanded = !ocrExpanded },
+                    ) {
+                        Text(
+                            text = purchase.ocrText.trim(),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFamily),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
                 if (state.activity.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
-                        Text("Timeline", style = MaterialTheme.typography.titleMedium)
+                    ExpandableSection(
+                        title = "Activity timeline",
+                        subtitle = count(state.activity.size, "event"),
+                        expanded = timelineExpanded,
+                        onToggle = { timelineExpanded = !timelineExpanded },
+                    ) {
                         LongTimeline(events = state.activity)
                     }
                 }
@@ -894,6 +944,8 @@ fun PurchaseDetailsScreen(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            shape = RoundedCornerShape(24.dp),
             title = { Text("Delete this purchase?") },
             text = {
                 Text(
@@ -926,6 +978,8 @@ fun PurchaseDetailsScreen(
         }
         AlertDialog(
             onDismissRequest = { editingDeadline = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            shape = RoundedCornerShape(24.dp),
             title = { Text("Edit deadline") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd)) {
@@ -1099,6 +1153,8 @@ private fun AddWarrantyDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = RoundedCornerShape(24.dp),
         title = { Text("Add warranty coverage") },
         text = {
             Column(
@@ -1137,13 +1193,12 @@ private fun AddWarrantyDialog(
                         }
                     }
                 }
-                OutlinedTextField(
+                FormField(
+                    label = "Provider",
                     value = provider,
                     onValueChange = { provider = it },
-                    label = { Text("Provider") },
+                    placeholder = "e.g., AppleCare, Samsung Care+",
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
                 )
                 DateField(
                     label = "Coverage starts",
@@ -1201,17 +1256,18 @@ private fun QuickActionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isDark = LocalDarkTheme.current
+    val highContrast = com.receiptsense.ui.theme.LocalHighContrast.current
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(
-            0.5.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.6f else 0.35f),
-        ),
-        shadowElevation = if (isDark) 0.dp else 1.dp,
-        modifier = modifier.heightIn(min = 76.dp),
+        border = if (highContrast) {
+            BorderStroke(1.25.dp, MaterialTheme.colorScheme.outlineVariant)
+        } else {
+            null
+        },
+        shadowElevation = 0.dp,
+        modifier = modifier.heightIn(min = 78.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1224,7 +1280,8 @@ private fun QuickActionTile(
                 icon = icon,
                 containerColor = badgeContainer,
                 contentColor = badgeContent,
-                size = 36.dp,
+                size = 38.dp,
+                isCircle = true,
             )
             Text(
                 text = label,
@@ -1239,67 +1296,55 @@ private fun QuickActionTile(
 
 @Composable
 private fun LongTimeline(events: List<ActivityEventEntity>) {
-    val isDark = LocalDarkTheme.current
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(
-            0.5.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.6f else 0.35f),
-        ),
-        shadowElevation = if (isDark) 0.dp else 1.dp,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(Dimens.gutterLg)) {
-            events.forEachIndexed { index, event ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        events.forEachIndexed { index, event ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier.padding(top = 5.dp),
+                    ) {
+                        Surface(
+                            shape = CardShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(9.dp),
+                        ) {}
+                    }
+                    if (index != events.lastIndex) {
                         Box(
-                            modifier = Modifier.padding(top = 5.dp),
+                            modifier = Modifier
+                                .width(1.5.dp)
+                                .height(34.dp),
                         ) {
                             Surface(
-                                shape = CardShape,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(9.dp),
-                            ) {}
-                        }
-                        if (index != events.lastIndex) {
-                            Box(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                                 modifier = Modifier
                                     .width(1.5.dp)
                                     .height(34.dp),
-                            ) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                                    modifier = Modifier
-                                        .width(1.5.dp)
-                                        .height(34.dp),
-                                ) {}
-                            }
+                            ) {}
                         }
                     }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(bottom = if (index == events.lastIndex) 0.dp else Dimens.gutterMd),
-                    ) {
-                        Text(event.title, style = MaterialTheme.typography.titleSmall)
-                        if (event.detail.isNotBlank()) {
-                            Text(
-                                event.detail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(bottom = if (index == events.lastIndex) 0.dp else Dimens.gutterMd),
+                ) {
+                    Text(event.title, style = MaterialTheme.typography.titleSmall)
+                    if (event.detail.isNotBlank()) {
                         Text(
-                            Dates.format(Dates.toLocalDate(event.occurredAt)),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.outline,
+                            event.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Text(
+                        Dates.format(Dates.toLocalDate(event.occurredAt)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
                 }
             }
         }

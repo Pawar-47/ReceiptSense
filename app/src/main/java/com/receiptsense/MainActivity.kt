@@ -3,6 +3,7 @@ package com.receiptsense
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
@@ -89,7 +91,31 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
 
-            ReceiptSenseTheme(darkTheme = dark) {
+            LaunchedEffect(dark) {
+                if (dark) {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+                        navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+                    )
+                } else {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT,
+                        ),
+                        navigationBarStyle = SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT,
+                        ),
+                    )
+                }
+            }
+
+            ReceiptSenseTheme(
+                darkTheme = dark,
+                highContrast = state.settings.highContrast,
+                comfortableMode = state.settings.comfortableSpacing,
+            ) {
                 if (state.ready) {
                     Box(Modifier.fillMaxSize()) {
                         // The shell stays composed under the lock, so a captured receipt, a
@@ -188,49 +214,60 @@ private fun ReceiptSenseShell(
                 )
             }
 
-            // When NavigationBar handles navigationBars insets at the bottom, Scaffold should
-            // only apply top/horizontal systemBars so bottom padding is never applied twice.
+            // Top-level phone screens scroll seamlessly underneath the floating One UI capsule dock.
             val scaffoldInsets = if (isTopLevel && !useRail) {
                 WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
             } else {
                 WindowInsets.systemBars
             }
 
-            Scaffold(
-                modifier = Modifier.weight(1f),
-                containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = scaffoldInsets,
-                bottomBar = {
-                    if (isTopLevel && !useRail) {
-                        AppBottomBar(
-                            currentRoute = currentRoute,
-                            onNavigate = navigateToTopLevel,
+            Box(modifier = Modifier.weight(1f)) {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentWindowInsets = scaffoldInsets,
+                ) { innerPadding ->
+                    ReceiptSenseNavHost(
+                        navController = navController,
+                        startOnboarding = startOnboarding,
+                        onOpenPurchasesTab = { navigateToTopLevel(Routes.PURCHASES) },
+                        onOpenDeadlines = { filter ->
+                            deadlineFilterRequest.set(filter)
+                            navigateToTopLevel(Routes.DEADLINES)
+                        },
+                        onOpenClaimsTab = { navigateToTopLevel(Routes.CLAIMS) },
+                        onStartClaim = { purchaseId ->
+                            claimStartRequest.set(purchaseId)
+                            navigateToTopLevel(Routes.CLAIMS)
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    )
+                }
+
+                if (isTopLevel && !useRail) {
+                    Box(
+                        modifier = Modifier
+                            .align(androidx.compose.ui.Alignment.BottomEnd)
+                            .padding(
+                                bottom = 92.dp,
+                                end = 16.dp,
+                            )
+                            .navigationBarsPadding(),
+                    ) {
+                        AddPurchaseFab(
+                            expanded = currentRoute == Routes.HOME || currentRoute == Routes.PURCHASES,
+                            onClick = { navController.navigate(Routes.addPurchase()) },
                         )
                     }
-                },
-                floatingActionButton = {
-                    if (isTopLevel && !useRail && currentRoute != Routes.SEARCH) {
-                        AddPurchaseFab { navController.navigate(Routes.addPurchase()) }
-                    }
-                },
-            ) { innerPadding ->
-                ReceiptSenseNavHost(
-                    navController = navController,
-                    startOnboarding = startOnboarding,
-                    onOpenPurchasesTab = { navigateToTopLevel(Routes.PURCHASES) },
-                    onOpenDeadlines = { filter ->
-                        deadlineFilterRequest.set(filter)
-                        navigateToTopLevel(Routes.DEADLINES)
-                    },
-                    onOpenClaimsTab = { navigateToTopLevel(Routes.CLAIMS) },
-                    onStartClaim = { purchaseId ->
-                        claimStartRequest.set(purchaseId)
-                        navigateToTopLevel(Routes.CLAIMS)
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                )
+
+                    AppBottomBar(
+                        currentRoute = currentRoute,
+                        onNavigate = navigateToTopLevel,
+                        modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
+                    )
+                }
             }
         }
     }

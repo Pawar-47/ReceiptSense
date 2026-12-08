@@ -6,7 +6,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +29,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,11 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -54,6 +51,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.receiptsense.R
 import com.receiptsense.ui.components.OemIconBadge
+import com.receiptsense.ui.components.FormField
 import com.receiptsense.ui.components.PrimaryButton
 import com.receiptsense.ui.icons.AppIcons
 import com.receiptsense.ui.icons.OemReceiptIcon
@@ -97,6 +95,7 @@ fun OnboardingScreen(
         // keyboard on a short screen.
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
@@ -114,11 +113,11 @@ fun OnboardingScreen(
                 0.5.dp,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.4f),
             ),
-            shadowElevation = if (isDark) 0.dp else 2.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier.size(width = 196.dp, height = 148.dp),
         ) {
             // The launcher mark itself, so onboarding opens on the same receipt, scan line and
-            // warranty shield the launcher and the home screen carry.
+            // warranty shield the launcher carries.
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize(),
@@ -173,28 +172,16 @@ fun OnboardingScreen(
 
         Spacer(Modifier.height(Dimens.section))
 
-        OutlinedTextField(
+        FormField(
+            label = "What should we call you?",
             value = name,
             onValueChange = { name = it },
-            label = { Text("What should we call you?") },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("onboarding_name_input"),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Words,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-            shape = RoundedCornerShape(16.dp),
-        )
-        Text(
-            text = "Optional — it only appears in the greeting on the home screen.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = Dimens.gutterXs),
+            placeholder = "Your first name (optional)",
+            supportingText = "Optional — it only appears in the greeting on the home screen.",
+            imeAction = ImeAction.Done,
+            onImeAction = { focusManager.clearFocus() },
+            inputTestTag = "onboarding_name_input",
+            modifier = Modifier.fillMaxWidth(),
         )
 
         Spacer(Modifier.height(Dimens.gutterXl))
@@ -245,7 +232,7 @@ private fun Benefit(
             0.5.dp,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.6f else 0.35f),
         ),
-        shadowElevation = if (isDark) 0.dp else 1.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(

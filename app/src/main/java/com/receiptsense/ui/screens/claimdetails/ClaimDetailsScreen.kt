@@ -2,6 +2,7 @@ package com.receiptsense.ui.screens.claimdetails
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -26,7 +26,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,13 +49,17 @@ import com.receiptsense.domain.model.ClaimStatus
 import com.receiptsense.ui.components.DateField
 import com.receiptsense.ui.components.ElevatedCard
 import com.receiptsense.ui.components.EmptyState
+import com.receiptsense.ui.components.FormField
+import com.receiptsense.ui.components.GroupDivider
 import com.receiptsense.ui.components.InsetGroup
+import com.receiptsense.ui.components.OemIconBadge
 import com.receiptsense.ui.components.PillTone
 import com.receiptsense.ui.components.RoundIconButton
 import com.receiptsense.ui.components.ScreenHeader
 import com.receiptsense.ui.components.StatusPill
 import com.receiptsense.ui.icons.AppIcons
 import com.receiptsense.ui.theme.Dimens
+import com.receiptsense.ui.theme.extended
 import java.time.LocalDate
 
 @Composable
@@ -76,6 +79,7 @@ fun ClaimDetailsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .imePadding(),
     ) {
         ScreenHeader(
@@ -125,20 +129,40 @@ fun ClaimDetailsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = state.purchase?.title ?: "Purchase",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            text = if (claim.referenceNumber.isBlank()) {
-                                "Opened ${Dates.format(claim.openedDate)}"
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OemIconBadge(
+                            icon = AppIcons.claims,
+                            containerColor = if (claim.status.isClosed) {
+                                MaterialTheme.extended.successContainer
                             } else {
-                                "Ref ${claim.referenceNumber} · Opened ${Dates.format(claim.openedDate)}"
+                                MaterialTheme.extended.warningContainer
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            contentColor = if (claim.status.isClosed) {
+                                MaterialTheme.extended.onSuccessContainer
+                            } else {
+                                MaterialTheme.extended.onWarningContainer
+                            },
+                            size = 40.dp,
                         )
+                        Column {
+                            Text(
+                                text = state.purchase?.title ?: "Purchase",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = if (claim.referenceNumber.isBlank()) {
+                                    "Opened ${Dates.format(claim.openedDate)}"
+                                } else {
+                                    "Ref ${claim.referenceNumber} · Opened ${Dates.format(claim.openedDate)}"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     Spacer(Modifier.width(Dimens.gutterSm))
                     StatusPill(
@@ -204,7 +228,7 @@ fun ClaimDetailsScreen(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
-                Text("Update status", style = MaterialTheme.typography.titleMedium)
+                Text("Status", style = MaterialTheme.typography.titleMedium)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -242,7 +266,7 @@ fun ClaimDetailsScreen(
                 if (state.repairs.isEmpty()) {
                     ElevatedCard {
                         Text(
-                            "No repairs recorded yet. Add one when a technician or courier touches this product.",
+                            "No repairs recorded yet.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -250,16 +274,16 @@ fun ClaimDetailsScreen(
                 } else {
                     InsetGroup {
                         state.repairs.forEachIndexed { index, repair ->
-                            if (index > 0) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                                    modifier = Modifier.padding(start = Dimens.gutterLg),
-                                )
-                            }
+                            if (index > 0) GroupDivider()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = Dimens.gutterLg, top = Dimens.gutterMd, bottom = Dimens.gutterMd, end = Dimens.gutterXs),
+                                    .padding(
+                                        start = Dimens.gutterLg,
+                                        top = Dimens.gutterMd,
+                                        bottom = Dimens.gutterMd,
+                                        end = Dimens.gutterXs,
+                                    ),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -278,7 +302,10 @@ fun ClaimDetailsScreen(
                                     Money.format(repair.costMinor, repair.currencyCode),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
-                                IconButton(onClick = { viewModel.deleteRepair(repair) }) {
+                                IconButton(
+                                    onClick = { viewModel.deleteRepair(repair) },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
                                     Icon(
                                         AppIcons.delete,
                                         contentDescription = "Delete repair",
@@ -293,15 +320,10 @@ fun ClaimDetailsScreen(
 
             if (state.activity.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
-                    Text("Claim timeline", style = MaterialTheme.typography.titleMedium)
+                    Text("Timeline", style = MaterialTheme.typography.titleMedium)
                     InsetGroup {
                         state.activity.forEachIndexed { index, event ->
-                            if (index > 0) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                                    modifier = Modifier.padding(start = Dimens.gutterLg),
-                                )
-                            }
+                            if (index > 0) GroupDivider()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -356,6 +378,7 @@ fun ClaimDetailsScreen(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             title = { Text("Delete this claim?") },
             text = { Text("The claim record and its timeline entries will be removed from this device.") },
             confirmButton = {
@@ -389,67 +412,52 @@ private fun EditClaimDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         title = { Text("Edit claim") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
             ) {
-                OutlinedTextField(
+                FormField(
+                    label = "What happened? *",
                     value = problem,
                     onValueChange = { problem = it },
-                    label = { Text("What happened?") },
-                    isError = problem.isBlank(),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
+                    maxLines = 3,
                 )
-                OutlinedTextField(
+                FormField(
+                    label = "Reference number",
                     value = reference,
                     onValueChange = { reference = it },
-                    label = { Text("Reference number") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
                 )
-                OutlinedTextField(
+                FormField(
+                    label = "Contact person",
                     value = contactName,
                     onValueChange = { contactName = it },
-                    label = { Text("Contact person") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
                 )
-                OutlinedTextField(
+                FormField(
+                    label = "Support phone",
                     value = contactPhone,
                     onValueChange = { contactPhone = it },
-                    label = { Text("Support phone") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
+                    keyboardType = KeyboardType.Phone,
                 )
-                OutlinedTextField(
+                FormField(
+                    label = "Support email",
                     value = contactEmail,
                     onValueChange = { contactEmail = it },
-                    label = { Text("Support email") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
+                    keyboardType = KeyboardType.Email,
                 )
-                OutlinedTextField(
+                FormField(
+                    label = "Resolution",
                     value = resolution,
                     onValueChange = { resolution = it },
-                    label = { Text("Resolution") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
+                    maxLines = 2,
                 )
-                OutlinedTextField(
+                FormField(
+                    label = "Notes",
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Notes") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
+                    maxLines = 3,
                 )
             }
         },
@@ -480,41 +488,30 @@ private fun AddRepairDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         title = { Text("Record a repair") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
             ) {
-                OutlinedTextField(
+                FormField(
+                    label = "What was done *",
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("What was done *") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
+                    maxLines = 2,
                 )
-                OutlinedTextField(
+                FormField(
+                    label = "Shop or technician",
                     value = provider,
                     onValueChange = { provider = it },
-                    label = { Text("Shop or technician") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
                 )
-                OutlinedTextField(
+                FormField(
+                    label = "Cost ($currencyCode)",
                     value = cost,
                     onValueChange = { cost = it },
-                    label = { Text("Cost ($currencyCode)") },
-                    isError = costInvalid,
-                    supportingText = if (costInvalid) {
-                        { Text("Enter a valid non-negative amount") }
-                    } else {
-                        null
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
+                    supportingText = if (costInvalid) "Enter a valid non-negative amount" else null,
+                    keyboardType = KeyboardType.Decimal,
                 )
                 DateField(
                     label = "Service date",

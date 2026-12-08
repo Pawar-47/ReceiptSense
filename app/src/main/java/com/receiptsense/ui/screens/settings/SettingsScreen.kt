@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,7 +35,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -50,6 +50,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -78,15 +80,18 @@ import com.receiptsense.domain.model.ThemeMode
 import com.receiptsense.ui.components.Avatar
 import com.receiptsense.ui.components.CURRENCY_CHOICES
 import com.receiptsense.ui.components.ElevatedCard
+import com.receiptsense.ui.components.FormField
 import com.receiptsense.ui.components.InsetGroup
 import com.receiptsense.ui.components.OemIconBadge
+import com.receiptsense.ui.components.OneUiCollapsingHeader
 import com.receiptsense.ui.components.PillTone
-import com.receiptsense.ui.components.ScreenHeader
 import com.receiptsense.ui.components.SelectablePill
 import com.receiptsense.ui.components.StatusPill
 import com.receiptsense.ui.components.initialsOf
+import com.receiptsense.ui.components.oneUiCollapseProgress
 import com.receiptsense.ui.icons.AppIcons
 import com.receiptsense.ui.theme.Dimens
+import com.receiptsense.ui.theme.OneUiCardRadius
 import com.receiptsense.ui.theme.extended
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -109,6 +114,10 @@ fun SettingsScreen(
     var showCustomDays by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val scrollState = rememberScrollState()
+    val collapseProgress by remember {
+        derivedStateOf { scrollState.oneUiCollapseProgress() }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -148,18 +157,25 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = innerPadding.calculateBottomPadding())
-                .imePadding()
-                .verticalScroll(rememberScrollState()),
+                .padding(bottom = innerPadding.calculateBottomPadding()),
         ) {
-            ScreenHeader(title = "Settings", onBack = onBack)
+            OneUiCollapsingHeader(
+                title = "Settings",
+                collapseProgress = collapseProgress,
+                onBack = onBack,
+            )
 
             Column(
                 modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(scrollState)
                     .padding(horizontal = Dimens.pageMargin)
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(Dimens.gutterLg),
             ) {
+                Spacer(Modifier.height(2.dp))
                 ElevatedCard(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(Dimens.gutterLg),
                 ) {
@@ -201,7 +217,7 @@ fun SettingsScreen(
                     }
                 }
 
-                SectionLabel("Appearance")
+                SectionLabel("Appearance & accessibility")
                 InsetGroup {
                     SingleChoiceSegmentedButtonRow(
                         modifier = Modifier
@@ -227,6 +243,140 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    GroupInsetDivider()
+                    SwitchRow(
+                        icon = AppIcons.shield,
+                        badgeContainer = MaterialTheme.colorScheme.primaryContainer,
+                        badgeContent = MaterialTheme.colorScheme.primary,
+                        title = "High-contrast outlines",
+                        subtitle = "Crisper card borders and deeper OLED contrast",
+                        checked = settings.highContrast,
+                        switchTestTag = "settings_high_contrast_switch",
+                        onCheckedChange = viewModel::setHighContrast,
+                    )
+                    GroupInsetDivider()
+                    SwitchRow(
+                        icon = AppIcons.tune,
+                        badgeContainer = MaterialTheme.colorScheme.secondaryContainer,
+                        badgeContent = MaterialTheme.colorScheme.secondary,
+                        title = "Comfortable touch targets",
+                        subtitle = "Larger buttons and extra spacing for one-handed use",
+                        checked = settings.comfortableSpacing,
+                        switchTestTag = "settings_comfortable_switch",
+                        onCheckedChange = viewModel::setComfortableSpacing,
+                    )
+                }
+
+                SectionLabel("Receipt defaults & currency")
+                InsetGroup {
+                    Box {
+                        var currencyMenu by remember { mutableStateOf(false) }
+                        RowItem(
+                            icon = AppIcons.store,
+                            badgeContainer = MaterialTheme.colorScheme.primaryContainer,
+                            badgeContent = MaterialTheme.colorScheme.primary,
+                            title = "Default currency",
+                            subtitle = "New totals and scans use ${settings.defaultCurrency}",
+                            onClick = { currencyMenu = true },
+                            testTag = "settings_currency_row",
+                        )
+                        DropdownMenu(
+                            expanded = currencyMenu,
+                            onDismissRequest = { currencyMenu = false },
+                        ) {
+                            CURRENCY_CHOICES.forEach { code ->
+                                DropdownMenuItem(
+                                    text = { Text(code) },
+                                    onClick = {
+                                        viewModel.setCurrency(code)
+                                        currencyMenu = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    GroupInsetDivider()
+                    Column(
+                        modifier = Modifier.padding(Dimens.gutterLg),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OemIconBadge(
+                                icon = AppIcons.schedule,
+                                containerColor = MaterialTheme.extended.warningContainer,
+                                contentColor = MaterialTheme.extended.onWarningContainer,
+                                size = 36.dp,
+                            )
+                            Column {
+                                Text("Default return window", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = if (settings.defaultReturnDays == 0) {
+                                        "Not set automatically"
+                                    } else {
+                                        "${settings.defaultReturnDays} days from purchase"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
+                        ) {
+                            listOf(14 to "14 days", 30 to "30 days", 60 to "60 days", 0 to "None").forEach { (days, label) ->
+                                SelectablePill(
+                                    label = label,
+                                    selected = settings.defaultReturnDays == days,
+                                    onClick = { viewModel.setDefaultReturnDays(days) },
+                                )
+                            }
+                        }
+                    }
+                    GroupInsetDivider()
+                    Column(
+                        modifier = Modifier.padding(Dimens.gutterLg),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OemIconBadge(
+                                icon = AppIcons.verified,
+                                containerColor = MaterialTheme.extended.successContainer,
+                                contentColor = MaterialTheme.extended.onSuccessContainer,
+                                size = 36.dp,
+                            )
+                            Column {
+                                Text("Default warranty", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = when (settings.defaultWarrantyMonths) {
+                                        0 -> "Not set automatically"
+                                        12 -> "1 year from purchase"
+                                        else -> "${settings.defaultWarrantyMonths} months from purchase"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
+                        ) {
+                            listOf(0 to "None", 12 to "1 year", 24 to "2 years", 36 to "3 years").forEach { (months, label) ->
+                                SelectablePill(
+                                    label = label,
+                                    selected = settings.defaultWarrantyMonths == months,
+                                    onClick = { viewModel.setDefaultWarrantyMonths(months) },
+                                )
+                            }
+                        }
+                    }
                 }
 
                 SectionLabel("Reminders")
@@ -236,7 +386,7 @@ fun SettingsScreen(
                         badgeContainer = MaterialTheme.colorScheme.primaryContainer,
                         badgeContent = MaterialTheme.colorScheme.primary,
                         title = "Deadline reminders",
-                        subtitle = "Notify me before a return window or warranty closes",
+                        subtitle = "Alert before return windows or warranties close",
                         checked = settings.notificationsEnabled,
                         switchTestTag = "settings_notifications_switch",
                         onCheckedChange = { enabled ->
@@ -257,7 +407,7 @@ fun SettingsScreen(
                                 }
                                 runCatching { context.startActivity(intent) }
                             },
-                            shape = MaterialTheme.shapes.medium,
+                            shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.extended.warningContainer,
                             contentColor = MaterialTheme.extended.onWarningContainer,
                             modifier = Modifier
@@ -276,7 +426,7 @@ fun SettingsScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Notifications blocked by Android", style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        "Tap to allow notifications in Android settings so deadline alerts can appear.",
+                                        "Tap to enable notifications in Android settings.",
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
@@ -284,22 +434,15 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                    GroupInsetDivider()
                     Column(
                         modifier = Modifier.padding(Dimens.gutterLg),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs)) {
-                            Text("Remind me before", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = "Choose any number of moments; each one gets its own reminder.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        Text("Remind me before", style = MaterialTheme.typography.titleSmall)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
-                            verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
                         ) {
                             val offsets = (listOf(30, 14, 7, 3, 1, 0) + settings.reminderOffsets)
                                 .distinct()
@@ -309,8 +452,8 @@ fun SettingsScreen(
                                 SelectablePill(
                                     label = when (offset) {
                                         0 -> "On the day"
-                                        1 -> "1 day before"
-                                        else -> "$offset days before"
+                                        1 -> "1 day"
+                                        else -> "$offset days"
                                     },
                                     selected = selected,
                                     onClick = {
@@ -329,49 +472,25 @@ fun SettingsScreen(
                                 onClick = { showCustomDays = true },
                             )
                         }
-
-                        Surface(
-                            onClick = { showTime = true },
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_delivery_time_row"),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .heightIn(min = 56.dp)
-                                    .padding(Dimens.gutterLg),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
-                                ) {
-                                    Text("Delivery time", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = "${formatTime(settings.reminderHour, settings.reminderMinute)} · your device's local time",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Text(
-                                    text = "Change",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        Text(
-                            text = "Reminders are scheduled in your device's own time zone, so they " +
-                                "stay at the same local time after a flight or a clock change.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                    GroupInsetDivider()
+                    RowItem(
+                        icon = AppIcons.schedule,
+                        badgeContainer = MaterialTheme.colorScheme.secondaryContainer,
+                        badgeContent = MaterialTheme.colorScheme.secondary,
+                        title = "Delivery time",
+                        subtitle = "${formatTime(settings.reminderHour, settings.reminderMinute)} · local device time",
+                        testTag = "settings_delivery_time_row",
+                        onClick = { showTime = true },
+                        trailing = {
+                            Text(
+                                text = "Change",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                    )
+                    GroupInsetDivider()
                     val exactAllowed = systemAccess.exactAlarmsAllowed
                     val openExactAlarmSettings: (() -> Unit)? =
                         if (!exactAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -384,104 +503,28 @@ fun SettingsScreen(
                         } else {
                             null
                         }
-                    Surface(
-                        onClick = { openExactAlarmSettings?.invoke() },
-                        enabled = openExactAlarmSettings != null,
-                        color = Color.Transparent,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_exact_alarm_row"),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .padding(Dimens.gutterLg),
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
-                            ) {
-                                Text("Exact alarm access", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    if (exactAllowed) {
-                                        "Granted — reminders arrive at the exact minute."
-                                    } else {
-                                        "Tap to allow exact alarms so reminders arrive right on time."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                    RowItem(
+                        icon = AppIcons.notifications,
+                        badgeContainer = if (exactAllowed) MaterialTheme.extended.successContainer else MaterialTheme.extended.warningContainer,
+                        badgeContent = if (exactAllowed) MaterialTheme.extended.onSuccessContainer else MaterialTheme.extended.onWarningContainer,
+                        title = "Exact alarm access",
+                        subtitle = if (exactAllowed) {
+                            "Granted · alerts fire at the exact minute"
+                        } else {
+                            "Tap to allow exact alarm scheduling"
+                        },
+                        testTag = "settings_exact_alarm_row",
+                        onClick = openExactAlarmSettings,
+                        trailing = {
                             StatusPill(
                                 text = if (exactAllowed) "Granted" else "Allow",
                                 tone = if (exactAllowed) PillTone.Success else PillTone.Warning,
                             )
-                        }
-                    }
-                }
-
-                SectionLabel("Data")
-                InsetGroup {
-                    Box {
-                        var currencyMenu by remember { mutableStateOf(false) }
-                        RowItem(
-                            icon = AppIcons.store,
-                            badgeContainer = MaterialTheme.colorScheme.primaryContainer,
-                            badgeContent = MaterialTheme.colorScheme.primary,
-                            title = "Default currency",
-                            subtitle = "Totals and prices are read in ${settings.defaultCurrency}",
-                            onClick = { currencyMenu = true },
-                            testTag = "settings_currency_row",
-                        )
-                        DropdownMenu(
-                            expanded = currencyMenu,
-                            onDismissRequest = { currencyMenu = false },
-                        ) {
-                            CURRENCY_CHOICES.forEach { code ->
-                                DropdownMenuItem(
-                                    text = { Text(code) },
-                                    onClick = {
-                                        viewModel.setCurrency(code)
-                                        currencyMenu = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                        modifier = Modifier.padding(start = 66.dp),
-                    )
-                    RowItem(
-                        icon = AppIcons.upload,
-                        badgeContainer = MaterialTheme.extended.successContainer,
-                        badgeContent = MaterialTheme.extended.onSuccessContainer,
-                        title = "Backup & restore",
-                        subtitle = settings.lastBackupAtEpochMilli?.let {
-                            "Last backup ${Dates.format(Dates.toLocalDate(java.time.Instant.ofEpochMilli(it)))}"
-                        } ?: "No backup taken yet",
-                        onClick = onOpenBackup,
-                        testTag = "settings_backup_row",
-                    )
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                        modifier = Modifier.padding(start = 66.dp),
-                    )
-                    RowItem(
-                        icon = AppIcons.restore,
-                        badgeContainer = MaterialTheme.extended.warningContainer,
-                        badgeContent = MaterialTheme.extended.onWarningContainer,
-                        title = "Rebuild reminders",
-                        subtitle = "Recalculate every alarm from your deadlines",
-                        onClick = viewModel::rescheduleEverything,
-                        testTag = "settings_rebuild_reminders_row",
+                        },
                     )
                 }
 
-                SectionLabel("Privacy")
+                SectionLabel("Privacy & backup")
                 InsetGroup {
                     SwitchRow(
                         icon = AppIcons.lock,
@@ -489,7 +532,7 @@ fun SettingsScreen(
                         badgeContent = MaterialTheme.colorScheme.tertiary,
                         title = "App lock",
                         subtitle = if (appLock.deviceSecure) {
-                            "Ask for your device screen lock when ReceiptSense opens"
+                            "Require device screen lock on open"
                         } else {
                             "Needs a screen lock on this device"
                         },
@@ -498,16 +541,13 @@ fun SettingsScreen(
                         onCheckedChange = viewModel::setAppLock,
                     )
                     if (!appLock.deviceSecure) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                            modifier = Modifier.padding(start = 66.dp),
-                        )
+                        GroupInsetDivider()
                         RowItem(
                             icon = AppIcons.settings,
                             badgeContainer = MaterialTheme.extended.attentionContainer,
                             badgeContent = MaterialTheme.extended.onAttentionContainer,
                             title = "Set a screen lock",
-                            subtitle = "Open Android's screen lock settings, then come back here",
+                            subtitle = "Open Android security settings",
                             onClick = {
                                 runCatching {
                                     context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
@@ -519,7 +559,7 @@ fun SettingsScreen(
                     if (appLock.error != null) {
                         Surface(
                             onClick = viewModel::dismissAppLockMessage,
-                            shape = MaterialTheme.shapes.medium,
+                            shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.extended.warningContainer,
                             contentColor = MaterialTheme.extended.onWarningContainer,
                             modifier = Modifier
@@ -536,12 +576,35 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    GroupInsetDivider()
+                    RowItem(
+                        icon = AppIcons.upload,
+                        badgeContainer = MaterialTheme.extended.successContainer,
+                        badgeContent = MaterialTheme.extended.onSuccessContainer,
+                        title = "Backup & restore",
+                        subtitle = settings.lastBackupAtEpochMilli?.let {
+                            "Last backup ${Dates.format(Dates.toLocalDate(java.time.Instant.ofEpochMilli(it)))}"
+                        } ?: "Export or restore your offline vault",
+                        onClick = onOpenBackup,
+                        testTag = "settings_backup_row",
+                    )
+                    GroupInsetDivider()
+                    RowItem(
+                        icon = AppIcons.restore,
+                        badgeContainer = MaterialTheme.extended.warningContainer,
+                        badgeContent = MaterialTheme.extended.onWarningContainer,
+                        title = "Rebuild reminders",
+                        subtitle = "Recalculate alarms for all active deadlines",
+                        onClick = viewModel::rescheduleEverything,
+                        testTag = "settings_rebuild_reminders_row",
+                    )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(Dimens.gutterLg),
                         horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             AppIcons.offline,
@@ -550,9 +613,7 @@ fun SettingsScreen(
                             tint = MaterialTheme.extended.success,
                         )
                         Text(
-                            "Receipts, notes and deadlines are stored only on this device. Nothing is uploaded, " +
-                                "and no account is required. Android may include app data in a device backup if " +
-                                "you have backup turned on in system settings.",
+                            "100% offline on this device. No account required and nothing is uploaded.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -562,7 +623,7 @@ fun SettingsScreen(
                 SectionLabel("ReceiptSense Pro")
                 Surface(
                     onClick = onOpenPro,
-                    shape = MaterialTheme.shapes.large,
+                    shape = RoundedCornerShape(OneUiCardRadius),
                     color = MaterialTheme.colorScheme.tertiaryContainer,
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     modifier = Modifier
@@ -612,6 +673,8 @@ fun SettingsScreen(
         var days by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showCustomDays = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            shape = RoundedCornerShape(28.dp),
             title = { Text("Remind me before") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd)) {
@@ -620,13 +683,14 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
+                    FormField(
+                        label = "Days before",
                         value = days,
                         onValueChange = { days = it.filter(Char::isDigit).take(3) },
-                        label = { Text("Days") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = MaterialTheme.shapes.medium,
+                        placeholder = "e.g., 7",
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             },
@@ -652,8 +716,8 @@ fun SettingsScreen(
         )
         Dialog(onDismissRequest = { showTime = false }) {
             Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 Column(
@@ -685,6 +749,14 @@ fun SettingsScreen(
     }
 }
 
+@Composable
+private fun GroupInsetDivider() {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+        modifier = Modifier.padding(start = 68.dp),
+    )
+}
+
 /** "9:00 AM": the time a person reads, not an hour number. */
 private fun formatTime(hour: Int, minute: Int): String {
     val displayHour = when {
@@ -696,9 +768,6 @@ private fun formatTime(hour: Int, minute: Int): String {
     return "%d:%02d %s".format(displayHour, minute, suffix)
 }
 
-/**
- * Inline editable name row inside the OEM profile header card.
- */
 @Composable
 private fun NameField(
     value: String,
@@ -752,7 +821,7 @@ private fun NameField(
 private fun SectionLabel(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = Dimens.gutterSm, top = Dimens.gutterSm),
     )

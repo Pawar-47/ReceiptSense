@@ -6,16 +6,17 @@ ReceiptSense is a native Android app for purchase lifecycle management: it keeps
 receipt, watches return windows and warranties, reminds you before a deadline closes, and keeps
 claims and repairs in one timeline. It is local-first — no account, no upload, no server.
 
-Kotlin · Jetpack Compose · Material 3 · Room · Hilt · Navigation Compose · DataStore ·
+Kotlin · Jetpack Compose · Material 3 · Room (with FTS4) · Hilt · Navigation Compose · DataStore ·
 WorkManager · AlarmManager · ML Kit (Document Scanner, Text Recognition) · Google Play Billing ·
-kotlinx.serialization · Coil. Versions are pinned in `gradle/libs.versions.toml`.
+kotlinx.serialization · Coil. Classification and autocomplete are 100% offline, from a bundled
+catalog and dictionaries. Versions are pinned in `gradle/libs.versions.toml`.
 
 ## What is implemented
 
 | Area | State |
 | --- | --- |
-| Design system (colours, type, spacing, shapes) | Ported, light and dark |
-| Database (13 entities, FTS index, foreign keys, indexes) | Complete, schema version 2 |
+| Design system (colours, type, spacing, shapes, high contrast, comfortable spacing) | Complete, light and dark |
+| Database (17 entities, FTS index, foreign keys, indexes) | Complete, schema version 3 |
 | Purchase CRUD, items, archive, delete, timeline | Complete |
 | Deadlines (8 types), statuses, per-deadline reminders | Complete |
 | Reminder engine (AlarmManager + WorkManager repair, boot recovery, snooze, handled) | Complete |
@@ -24,13 +25,14 @@ kotlinx.serialization · Coil. Versions are pinned in `gradle/libs.versions.toml
 | Full-text search (Room FTS4) over merchant, product, notes, OCR text, serial, order number | Complete |
 | Receipt scanning (ML Kit Document Scanner), gallery and PDF import | Complete |
 | OCR reading of up to three pages, rows rebuilt in reading order | Complete |
-| Context-aware receipt parsing, return windows and warranties from the receipt | Complete |
+| Context-aware receipt parsing, return, exchange and warranty windows from the receipt | Complete |
+| Offline product/brand/synonym catalog (4,300 entries): classification and autocomplete | Complete |
 | OCR review with editable suggestions and duplicate detection | Complete |
 | Backup and restore (versioned ZIP with `backup.json` + original files) | Complete |
-| Settings, reminder intervals and delivery time, theme | Complete |
+| Settings, reminder intervals and delivery time, theme, high contrast, comfortable spacing | Complete |
 | App lock (defers to the device's own credential check) | Complete |
 | Pro upgrade via Google Play Billing | Implemented; needs products in Play Console |
-| Unit tests (reminder policy, money parsing, receipt parsing, settings ranges) | Complete |
+| Unit tests (reminder policy, money, receipt parsing, classification, settings ranges) | Complete |
 | CSV export, claim-ready PDF report per purchase | Complete |
 | Full-screen document viewer (a receipt page opens over the app, pinch to zoom) | Complete |
 

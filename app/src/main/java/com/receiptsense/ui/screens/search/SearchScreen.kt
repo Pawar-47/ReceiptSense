@@ -1,5 +1,6 @@
 package com.receiptsense.ui.screens.search
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,11 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +40,7 @@ import com.receiptsense.ui.components.Avatar
 import com.receiptsense.ui.components.EmptyState
 import com.receiptsense.ui.components.InsetGroup
 import com.receiptsense.ui.components.OemSearchBar
+import com.receiptsense.ui.components.ScreenHeader
 import com.receiptsense.ui.components.SectionHeader
 import com.receiptsense.ui.components.initialsOf
 import com.receiptsense.ui.icons.AppIcons
@@ -45,6 +49,7 @@ import com.receiptsense.ui.theme.DollarAmountSmallStyle
 
 @Composable
 fun SearchScreen(
+    onBack: () -> Unit,
     onOpenPurchase: (Long) -> Unit,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
@@ -55,20 +60,14 @@ fun SearchScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .imePadding(),
     ) {
-        Column(modifier = Modifier.padding(horizontal = Dimens.pageMargin, vertical = Dimens.gutterSm)) {
-            Text(
-                text = "Search",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = "Every receipt, note and serial number stays searchable offline.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        ScreenHeader(
+            title = "Search vault",
+            subtitle = "Receipts, notes, serials & items",
+            onBack = onBack,
+        )
 
         OemSearchBar(
             value = query,
@@ -76,7 +75,7 @@ fun SearchScreen(
                 query = value
                 viewModel.setQuery(value)
             },
-            placeholder = "Search product, store or serial…",
+            placeholder = "Search product, store, serial, or receipt text…",
             inputTestTag = "vault_search_input",
             clearTestTag = "vault_search_clear",
             modifier = Modifier.padding(horizontal = Dimens.pageMargin, vertical = Dimens.gutterXs),
@@ -106,7 +105,7 @@ fun SearchScreen(
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs)) {
                                     Text(
-                                        text = "Quick filters",
+                                        text = "Quick stores",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -220,7 +219,7 @@ private fun SearchResultRow(purchase: PurchaseEntity, onClick: () -> Unit) {
                     initials = initialsOf(purchase.merchantName.ifBlank { purchase.title }),
                     seed = purchase.merchantName.ifBlank { purchase.title },
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = purchase.title,
                         style = MaterialTheme.typography.titleSmall,
@@ -239,11 +238,22 @@ private fun SearchResultRow(purchase: PurchaseEntity, onClick: () -> Unit) {
                 }
             }
             Spacer(Modifier.width(Dimens.gutterSm))
-            AmountText(
-                amountMinor = purchase.totalAmountMinor,
-                currencyCode = purchase.currencyCode,
-                style = DollarAmountSmallStyle,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
+            ) {
+                AmountText(
+                    amountMinor = purchase.totalAmountMinor,
+                    currencyCode = purchase.currencyCode,
+                    style = DollarAmountSmallStyle,
+                )
+                Icon(
+                    AppIcons.chevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.outline,
+                )
+            }
         }
     }
 }

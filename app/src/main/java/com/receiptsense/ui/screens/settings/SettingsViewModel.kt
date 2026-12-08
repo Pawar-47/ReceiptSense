@@ -79,6 +79,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.update { it.copy(themeMode = mode) } }
     }
 
+    fun setHighContrast(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.update { it.copy(highContrast = enabled) } }
+    }
+
+    fun setComfortableSpacing(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.update { it.copy(comfortableSpacing = enabled) } }
+    }
+
     fun saveUserNameDraft(name: String) {
         viewModelScope.launch { settingsRepository.update { it.copy(userName = name) } }
     }
@@ -90,6 +98,14 @@ class SettingsViewModel @Inject constructor(
 
     fun setCurrency(code: String) {
         viewModelScope.launch { settingsRepository.update { it.copy(defaultCurrency = code) } }
+    }
+
+    fun setDefaultReturnDays(days: Int) {
+        viewModelScope.launch { settingsRepository.update { it.copy(defaultReturnDays = days.coerceIn(0, 365)) } }
+    }
+
+    fun setDefaultWarrantyMonths(months: Int) {
+        viewModelScope.launch { settingsRepository.update { it.copy(defaultWarrantyMonths = months.coerceIn(0, 120)) } }
     }
 
     fun setNotificationsEnabled(enabled: Boolean) {

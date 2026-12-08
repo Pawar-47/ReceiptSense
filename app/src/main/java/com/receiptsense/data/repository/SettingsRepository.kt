@@ -10,9 +10,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.receiptsense.domain.model.AppSettings
 import com.receiptsense.domain.model.ThemeMode
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
-import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -43,8 +43,12 @@ class SettingsRepository @Inject constructor(
             prefs[Keys.USER_NAME] = next.userName
             prefs[Keys.ONBOARDING_COMPLETE] = next.onboardingComplete
             prefs[Keys.THEME_MODE] = next.themeMode.name
+            prefs[Keys.HIGH_CONTRAST] = next.highContrast
+            prefs[Keys.COMFORTABLE_SPACING] = next.comfortableSpacing
             prefs[Keys.APP_LOCK] = next.appLockEnabled
             prefs[Keys.CURRENCY] = next.defaultCurrency
+            prefs[Keys.DEFAULT_RETURN_DAYS] = next.defaultReturnDays
+            prefs[Keys.DEFAULT_WARRANTY_MONTHS] = next.defaultWarrantyMonths
             prefs[Keys.REMINDER_OFFSETS] = next.reminderOffsets.joinToString(",")
             prefs[Keys.REMINDER_HOUR] = next.reminderHour
             prefs[Keys.REMINDER_MINUTE] = next.reminderMinute
@@ -72,10 +76,14 @@ class SettingsRepository @Inject constructor(
         onboardingComplete = this[Keys.ONBOARDING_COMPLETE] ?: false,
         themeMode = runCatching { ThemeMode.valueOf(this[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name) }
             .getOrDefault(ThemeMode.SYSTEM),
+        highContrast = this[Keys.HIGH_CONTRAST] ?: false,
+        comfortableSpacing = this[Keys.COMFORTABLE_SPACING] ?: false,
         appLockEnabled = this[Keys.APP_LOCK] ?: false,
         // A restored backup or a damaged file can carry anything; these are the values the
         // rest of the app trusts, so each is read back into range here.
         defaultCurrency = SettingsRange.currency(this[Keys.CURRENCY]),
+        defaultReturnDays = SettingsRange.returnDays(this[Keys.DEFAULT_RETURN_DAYS]),
+        defaultWarrantyMonths = SettingsRange.warrantyMonths(this[Keys.DEFAULT_WARRANTY_MONTHS]),
         reminderOffsets = SettingsRange.offsets(this[Keys.REMINDER_OFFSETS]),
         reminderHour = SettingsRange.hour(this[Keys.REMINDER_HOUR]),
         reminderMinute = SettingsRange.minute(this[Keys.REMINDER_MINUTE]),
@@ -89,8 +97,12 @@ class SettingsRepository @Inject constructor(
         val USER_NAME = stringPreferencesKey("user_name")
         val ONBOARDING_COMPLETE = booleanPreferencesKey("onboarding_complete")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
+        val COMFORTABLE_SPACING = booleanPreferencesKey("comfortable_spacing")
         val APP_LOCK = booleanPreferencesKey("app_lock")
         val CURRENCY = stringPreferencesKey("default_currency")
+        val DEFAULT_RETURN_DAYS = intPreferencesKey("default_return_days")
+        val DEFAULT_WARRANTY_MONTHS = intPreferencesKey("default_warranty_months")
         val REMINDER_OFFSETS = stringPreferencesKey("reminder_offsets")
         val REMINDER_HOUR = intPreferencesKey("reminder_hour")
         val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
@@ -104,8 +116,9 @@ class SettingsRepository @Inject constructor(
 /**
  * The range every stored setting is read back into. A restored backup or a damaged file can
  * carry anything, and these are the values the rest of the app trusts: a currency a lookup
- * accepts, reminder offsets that point at a real day before the deadline, and a time of day
- * that exists. The defaults are the same ones a fresh install starts with.
+ * accepts, a return window and a warranty length that are real, reminder offsets that point at
+ * a real day before the deadline, and a time of day that exists. The defaults are the same ones
+ * a fresh install starts with.
  */
 internal object SettingsRange {
 
@@ -117,6 +130,10 @@ internal object SettingsRange {
             .uppercase()
             .takeIf { code -> code.length == 3 && code.all { character -> character.isLetter() } }
             ?: "USD"
+
+    fun returnDays(raw: Int?): Int = (raw ?: 30).coerceIn(0, 365)
+
+    fun warrantyMonths(raw: Int?): Int = (raw ?: 12).coerceIn(0, 120)
 
     fun offsets(raw: String?): List<Int> =
         (raw ?: DefaultOffsets.joinToString(","))

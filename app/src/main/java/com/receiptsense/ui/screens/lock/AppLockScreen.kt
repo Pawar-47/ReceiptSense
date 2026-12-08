@@ -3,14 +3,19 @@ package com.receiptsense.ui.screens.lock
 import android.app.KeyguardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,17 +35,13 @@ import androidx.compose.ui.unit.dp
 import com.receiptsense.domain.security.AppLockSession
 import com.receiptsense.ui.components.PrimaryButton
 import com.receiptsense.ui.icons.AppIcons
-import com.receiptsense.ui.theme.CardShape
 import com.receiptsense.ui.theme.Dimens
+import com.receiptsense.ui.theme.LocalDarkTheme
 
 /**
  * Optional app lock. It defers to the device's own credential check — ReceiptSense never
  * stores or verifies a PIN of its own. If the device has no secure lock screen the app
  * unlocks immediately rather than trapping the user out of their own records.
- *
- * It is drawn over the shell, never in place of it, so a receipt that was captured and a
- * form that was filled in are still there when the credential is confirmed. A cancelled or
- * failed prompt keeps the vault locked and says what is still waiting behind it.
  */
 @Composable
 fun AppLockScreen(
@@ -49,6 +50,7 @@ fun AppLockScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val isDark = LocalDarkTheme.current
     var message by remember { mutableStateOf<String?>(null) }
     var asked by remember { mutableStateOf(false) }
 
@@ -59,7 +61,7 @@ fun AppLockScreen(
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             onUnlocked()
         } else {
-            message = "ReceiptSense stays locked. What you captured is still here."
+            message = "Vault stays locked. Captured receipts and unsaved edits remain intact."
         }
     }
 
@@ -69,7 +71,7 @@ fun AppLockScreen(
         @Suppress("DEPRECATION")
         val intent = keyguard?.createConfirmDeviceCredentialIntent(
             "Unlock ReceiptSense",
-            "Confirm it is you to open your purchase vault",
+            "Verify your identity to access your vault",
         )
         if (intent == null) {
             onUnlocked()
@@ -79,7 +81,6 @@ fun AppLockScreen(
         }
     }
 
-    // One prompt per visit: the launcher is only asked for when the lock appears.
     LaunchedEffect(Unit) {
         if (!asked) {
             asked = true
@@ -89,45 +90,91 @@ fun AppLockScreen(
 
     Surface(
         color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         modifier = modifier.fillMaxSize(),
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(Dimens.pageMargin),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            contentAlignment = Alignment.Center,
         ) {
             Surface(
-                shape = CardShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                contentColor = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(88.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(
+                    0.5.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.6f else 0.35f),
+                ),
+                shadowElevation = 0.dp,
+                modifier = Modifier.widthIn(max = 400.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(AppIcons.lock, contentDescription = null, modifier = Modifier.size(40.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Dimens.gutterXl, vertical = Dimens.section),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(76.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = AppIcons.lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(Dimens.gutterXs))
+
+                    Text(
+                        text = "Vault locked",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = message ?: "Your receipts, warranties, and deadlines stay private until you confirm.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+
+                    Spacer(Modifier.height(Dimens.gutterSm))
+
+                    PrimaryButton(
+                        label = "Unlock with device credential",
+                        onClick = requestUnlock,
+                        icon = AppIcons.lock,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("app_lock_unlock_button"),
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.shield,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.outline,
+                        )
+                        Text(
+                            text = "Protected by Android Keyguard",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline,
+                        )
+                    }
                 }
             }
-            Spacer(Modifier.height(Dimens.gutterXl))
-            Text(
-                text = "ReceiptSense is locked",
-                style = MaterialTheme.typography.headlineMedium,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(Dimens.gutterSm))
-            Text(
-                text = message ?: "Your receipts and deadlines stay hidden until the device confirms it is you.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(Dimens.gutterXl))
-            PrimaryButton(
-                label = "Unlock",
-                onClick = requestUnlock,
-                icon = AppIcons.lock,
-                modifier = Modifier.testTag("app_lock_unlock_button"),
-            )
         }
     }
 }

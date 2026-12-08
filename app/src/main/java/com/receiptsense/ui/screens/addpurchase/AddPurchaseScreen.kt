@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +23,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -96,6 +99,7 @@ fun AddPurchaseScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState()),
     ) {
         ScreenHeader(
@@ -257,15 +261,11 @@ private fun ScanReceiptCard(
             listOf(HeroGradientStart, HeroGradientEnd)
         },
     )
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(24.dp),
-        color = Color.Transparent,
-        contentColor = Color.White,
-        shadowElevation = if (isDark) 0.dp else 4.dp,
+    val heroShape = RoundedCornerShape(28.dp)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(heroShape)
             .background(gradient)
             .drawBehind {
                 drawCircle(
@@ -278,13 +278,15 @@ private fun ScanReceiptCard(
                     radius = size.width * 0.55f,
                 )
             }
+            .clickable(onClick = onClick)
             .testTag("add_scan_receipt"),
     ) {
-        Row(
-            modifier = Modifier.padding(Dimens.gutterXl),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            Row(
+                modifier = Modifier.padding(Dimens.gutterXl),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
             OemIconBadge(
                 icon = AppIcons.camera,
                 containerColor = Color.White.copy(alpha = 0.18f),
@@ -316,12 +318,13 @@ private fun ScanReceiptCard(
                     color = Color.White.copy(alpha = 0.85f),
                 )
             }
-            Icon(
-                AppIcons.chevronRight,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.size(22.dp),
-            )
+                Icon(
+                    AppIcons.chevronRight,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }

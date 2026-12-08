@@ -1,5 +1,7 @@
 package com.receiptsense.scanner
 
+import com.receiptsense.core.util.Money
+import com.receiptsense.ocr.ReceiptParser
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -7,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Carries what the scanner produced across the scanner → OCR review → purchase form
+ * Carries what the scanner produced across the scanner -> OCR review -> purchase form
  * screens. Deliberately in memory only: an abandoned scan leaves nothing behind.
  */
 @Singleton
@@ -24,8 +26,14 @@ class ScanSession @Inject constructor() {
         val orderNumber: String = "",
         val serialNumber: String = "",
         val returnText: String = "",
+        val exchangeText: String = "",
         val warrantyText: String = "",
-        val items: List<com.receiptsense.ocr.ReceiptParser.Item> = emptyList(),
+        val noReturns: Boolean = false,
+        val exchangeOnly: Boolean = false,
+        val policySummary: String? = null,
+        val suggestedCategoryName: String? = null,
+        val suggestedSubcategory: String? = null,
+        val items: List<ReceiptParser.Item> = emptyList(),
         val repaired: List<String> = emptyList(),
         val duplicateOfTitle: String? = null,
     )
@@ -33,7 +41,7 @@ class ScanSession @Inject constructor() {
     private val _draft = MutableStateFlow(Draft())
     val draft: StateFlow<Draft> = _draft.asStateFlow()
 
-    fun start(files: List<StoredFile>, ocrText: String, parsed: com.receiptsense.ocr.ReceiptParser.Suggestion) {
+    fun start(files: List<StoredFile>, ocrText: String, parsed: ReceiptParser.Suggestion) {
         val currency = parsed.currencyCode ?: "USD"
         _draft.value = Draft(
             files = files,
@@ -42,13 +50,19 @@ class ScanSession @Inject constructor() {
             merchant = parsed.merchant.orEmpty(),
             dateText = parsed.date?.toString().orEmpty(),
             totalText = parsed.totalMinor?.let { minor ->
-                com.receiptsense.core.util.Money.formatInput(minor, currency)
+                Money.formatInput(minor, currency)
             }.orEmpty(),
             currencyCode = currency,
             orderNumber = parsed.orderNumber.orEmpty(),
             serialNumber = parsed.serialNumber.orEmpty(),
             returnText = parsed.returnBy?.toString().orEmpty(),
+            exchangeText = parsed.exchangeBy?.toString().orEmpty(),
             warrantyText = parsed.warrantyEnd?.toString().orEmpty(),
+            noReturns = parsed.noReturns,
+            exchangeOnly = parsed.exchangeOnly,
+            policySummary = parsed.policySummary,
+            suggestedCategoryName = parsed.categoryName,
+            suggestedSubcategory = parsed.subcategory,
             items = parsed.items,
             repaired = parsed.repaired,
         )

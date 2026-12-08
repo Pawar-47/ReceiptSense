@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
@@ -80,6 +83,9 @@ object AppIcons {
     val addPhoto: ImageVector = Icons.Outlined.AddAPhoto
     val back: ImageVector = Icons.AutoMirrored.Outlined.ArrowBack
     val chevronRight: ImageVector = Icons.Outlined.ChevronRight
+    val expandMore: ImageVector = Icons.Outlined.ExpandMore
+    val expandLess: ImageVector = Icons.Outlined.ExpandLess
+    val category: ImageVector = Icons.Outlined.Category
     val close: ImageVector = Icons.Outlined.Close
     val check: ImageVector = Icons.Outlined.Check
     val checkCircle: ImageVector = Icons.Outlined.CheckCircle
