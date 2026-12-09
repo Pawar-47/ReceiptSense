@@ -1432,8 +1432,9 @@ object ReceiptParser {
             if (isPolicyLine(line) && !isProductRow(line, fractionDigits)) {
                 val lineDate = dates.firstOrNull { it.index == index }?.date
                 // Inside the item table the clause is the product's; above the table or below the
-                // summary it is the receipt's, so it is left for the receipt-wide pass.
-                val insideTable = !inSummarySection && items.isNotEmpty()
+                // summary it is the receipt's, so it is left for the receipt-wide pass. A clause
+                // under a product's name line is that product's even before its price arrives.
+                val insideTable = !inSummarySection && (pending != null || items.isNotEmpty())
                 if (insideTable && pending != null) {
                     // Between a product's name line and its price line: the clause is that
                     // pending product's, and the name must survive until the price arrives.
