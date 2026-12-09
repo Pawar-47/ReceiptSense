@@ -889,6 +889,16 @@ class ReceiptParserTest {
         val plain = ReceiptParser.parse("SHOP\nWidget 10.00\nTOTAL 10.00", "USD")
         assertTrue(plain.warnings.isEmpty())
     }
+
+    @Test
+    fun `a written count is a duration, never a policy subject`() {
+        val parsed = ReceiptParser.parse(
+            "TECH MART\n26/12/2026\nKeyboard 45.00\nTOTAL 45.00\nReturn within seven days.\nWarranty: one year.",
+            "USD",
+        )
+        assertEquals(LocalDate.of(2027, 1, 2), parsed.returnBy)
+        assertEquals(LocalDate.of(2027, 12, 26), parsed.warrantyEnd)
+    }
 }
 
 

@@ -1214,7 +1214,10 @@ object ReceiptParser {
         if (items.any { mentionsItem(clause, it) }) return true
         val words = normaliseWord(clause).split(Regex("[^a-z0-9]+"))
             .filter { it.length >= 3 && it.any(Char::isLetter) }
-        return words.any { it !in labelWords && it !in genericPolicyContextWords }
+        // A written count ("seven", "two") is a duration, never the clause's subject.
+        return words.any {
+            it !in labelWords && it !in genericPolicyContextWords && it !in OfflineDictionaries.numberWords
+        }
     }
 
     private fun mentionsItem(clause: String, item: Item): Boolean {
