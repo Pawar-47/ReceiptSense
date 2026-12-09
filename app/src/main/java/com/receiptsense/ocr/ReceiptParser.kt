@@ -1720,8 +1720,10 @@ object ReceiptParser {
         if (prices.isEmpty()) return null to null
         if (prices.size >= 2) return prices.first().minor to prices.last().minor
         val price = prices.single().minor
+        // "2 @ 500.00", "500.00 each", and the POS prefix "2 x Coffee Mug 500.00" all print a
+        // price per unit, so the line total is the count times that price.
         val explicitUnit = Regex("""(?i)(@|per\s+(?:unit|item|piece|each)|\beach\b|/\s*ea\b)""")
-            .containsMatchIn(line)
+            .containsMatchIn(line) || Regex("""^\s*\d{1,3}\s*[xX×*]\s+\S""").containsMatchIn(line)
         return if (explicitUnit && quantity != null && quantity > 1) {
             price to price * quantity
         } else if (explicitUnit) {
@@ -1733,8 +1735,10 @@ object ReceiptParser {
         }
     }
 
-    /** A quantity printed alone on its line ("Qty: 2", "2 pcs") with no product words around it. */
+    /** A quantity printed alone on its line ("Qty: 2", "2 pcs") with no product words or price. */
     private fun standaloneQuantity(line: String): Int? {
+        // A line that carries a price is a priced product line, not a count of its own.
+        if (moneyOn(line).isNotEmpty()) return null
         Regex("""^\s*(\d{1,3})\s*(?:pcs|pieces|units|items)\s*$""", RegexOption.IGNORE_CASE)
             .find(line)?.let { match ->
                 return match.groupValues[1].toIntOrNull()?.takeIf { it in 1..999 }

@@ -382,6 +382,9 @@ fun OcrReviewScreen(
                                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
+                                            item.brand?.let { brand ->
+                                                StatusPill(text = brand, tone = PillTone.Accent)
+                                            }
                                             item.categoryName?.let { cat ->
                                                 StatusPill(text = cat, tone = PillTone.Neutral)
                                             }
@@ -404,15 +407,42 @@ fun OcrReviewScreen(
                                                 )
                                             }
                                         }
+                                        // The line the product was read from, so a wrong mapping
+                                        // can be traced to the receipt's own wording.
+                                        item.sourceLine?.let { source ->
+                                            Text(
+                                                text = source,
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFamily = MonoFamily,
+                                                    fontSize = 11.sp,
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                                 if (item.totalMinor != null) {
                                     Spacer(Modifier.width(Dimens.gutterSm))
-                                    Text(
-                                        text = Money.format(item.totalMinor, draft.currencyCode),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = Money.format(item.totalMinor, draft.currencyCode),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        // A unit price printed apart from the line total is shown,
+                                        // so "2 × 6.00 = 12.00" can be checked at a glance.
+                                        item.unitPriceMinor?.takeIf { unit ->
+                                            unit > 0 && unit != item.totalMinor
+                                        }?.let { unit ->
+                                            Text(
+                                                text = "${Money.format(unit, draft.currencyCode)} each",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
