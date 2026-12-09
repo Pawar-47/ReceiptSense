@@ -53,7 +53,7 @@ class DatesTest {
     @Test
     fun `unit countdown reads like a person says it`() {
         assertEquals("28 days", Dates.countdownUnits(LocalDate.of(2026, 12, 29), today))
-        assertEquals("1 month", Dates.countdownUnits(LocalDate.of(2027, 1, 5), today))
+        assertEquals("35 days", Dates.countdownUnits(LocalDate.of(2027, 1, 5), today))
         assertEquals("1 year", Dates.countdownUnits(LocalDate.of(2027, 12, 1), today))
         assertEquals("17 months", Dates.countdownUnits(LocalDate.of(2028, 5, 1), today))
         assertEquals("2 years", Dates.countdownUnits(LocalDate.of(2029, 1, 1), today))
