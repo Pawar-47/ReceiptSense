@@ -34,7 +34,24 @@ jobs:
       - name: Build the debug APK and run the unit tests
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug testDebugUnitTest
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace assembleDebug testDebugUnitTest 2>&1 | tee build.log
+
+      # The log is read on a phone, where only the end of it is visible: the compiler
+      # errors and the failed tests are repeated here, last.
+      - name: Show what failed
+        if: failure()
+        run: |
+          echo '--- compiler errors ---'
+          grep -E '^e: |^w: .*(deprecat|never used)' build.log | head -n 40 || true
+          echo '--- failed tests ---'
+          grep -E 'FAILED|AssertionError|expected:' build.log | head -n 40 || true
+          for file in app/build/test-results/testDebugUnitTest/*.xml; do
+            [ -e "$file" ] || continue
+            grep -q '<failure' "$file" || continue
+            echo "--- $file"
+            grep -A 8 '<failure' "$file" | head -n 80
+          done
 
       - name: Upload the debug APK
         if: always()
