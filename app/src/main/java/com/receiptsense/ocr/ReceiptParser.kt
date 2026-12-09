@@ -382,6 +382,24 @@ object ReceiptParser {
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * A duration anywhere in a clause, without the policy word beside it: "Charger 6 months" and
+     * "Laptop 2 years" in a split clause still say what they mean, and the clause's own policy
+     * word has already told us which kind of duration it is.
+     */
+    private val anyYears = Regex(
+        """$countTokenPattern\s*(?:year|years|yr|yrs)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val anyMonths = Regex(
+        """$countTokenPattern\s*(?:month|months|mo|mos)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val anyDays = Regex(
+        """$countTokenPattern\s*(day|days|d|week|weeks|wk|wks)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun parse(text: String, defaultCurrency: String): Suggestion {
         // Keep spaced raw lines for gap-aware trailing integer detection before collapsing spaces.
         val rawLines = text.lines()
@@ -977,24 +995,28 @@ object ReceiptParser {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
             segments.forEach { segment ->
+                // The clause's own policy word, or the line's when the clause names its product.
+                val warrantyMonths = warrantyMonthsOn(segment)
+                val returnDays = returnDaysOn(segment)
+                val exchangeDays = exchangeDaysOn(segment)
                 val kinds = mutableSetOf<PolicyKind>()
-                if (isReturnLine(segment) ||
-                    (isReturnLine(line) && extractReturnDays(segment) != null)
-                ) kinds += PolicyKind.RETURN
-                if (isExchangeLine(segment) ||
-                    (isExchangeLine(line) && extractExchangeDays(segment) != null)
-                ) kinds += PolicyKind.EXCHANGE
-                if (isWarrantyLine(segment) ||
-                    (isWarrantyLine(line) && extractWarrantyMonths(segment) != null)
-                ) kinds += PolicyKind.WARRANTY
+                if (isReturnLine(segment) || (isReturnLine(line) && returnDays != null)) {
+                    kinds += PolicyKind.RETURN
+                }
+                if (isExchangeLine(segment) || (isExchangeLine(line) && exchangeDays != null)) {
+                    kinds += PolicyKind.EXCHANGE
+                }
+                if (isWarrantyLine(segment) || (isWarrantyLine(line) && warrantyMonths != null)) {
+                    kinds += PolicyKind.WARRANTY
+                }
                 kinds.forEach { kind ->
                     statements += PolicyStatement(
                         index = index,
                         kind = kind,
-                        months = if (kind == PolicyKind.WARRANTY) extractWarrantyMonths(segment) else null,
+                        months = if (kind == PolicyKind.WARRANTY) warrantyMonths else null,
                         days = when (kind) {
-                            PolicyKind.RETURN -> extractReturnDays(segment)
-                            PolicyKind.EXCHANGE -> extractExchangeDays(segment)
+                            PolicyKind.RETURN -> returnDays
+                            PolicyKind.EXCHANGE -> exchangeDays
                             PolicyKind.WARRANTY -> null
                         },
                         date = lineDate,
@@ -1143,6 +1165,36 @@ object ReceiptParser {
                 this
             }
         }
+
+    /** Warranty length of a clause, read with or without its policy word beside the count. */
+    private fun warrantyMonthsOn(text: String): Int? =
+        extractWarrantyMonths(text) ?: segmentMonths(text)
+
+    private fun returnDaysOn(text: String): Int? = extractReturnDays(text) ?: segmentDays(text)
+
+    private fun exchangeDaysOn(text: String): Int? = extractExchangeDays(text) ?: segmentDays(text)
+
+    /** A duration in months stated anywhere in a clause: "2 years" is 24, "6 months" is 6. */
+    private fun segmentMonths(text: String): Int? {
+        anyYears.find(text)?.let { match ->
+            val years = parseCountValue(match.groupValues[1])
+            if (years != null && years > 0.0 && years <= 25.0) return (years * 12).roundToInt()
+        }
+        anyMonths.find(text)?.let { match ->
+            val months = parseCountValue(match.groupValues[1])
+            if (months != null && months > 0.0 && months <= 120.0) return months.roundToInt()
+        }
+        return null
+    }
+
+    /** A duration in days stated anywhere in a clause: "14 days" is 14, "two weeks" is 14. */
+    private fun segmentDays(text: String): Int? {
+        val match = anyDays.find(text) ?: return null
+        val count = parseCountWord(match.groupValues[1]) ?: return null
+        val unit = match.groupValues[2].lowercase(Locale.ROOT)
+        val days = if (unit.startsWith("w")) count * 7 else count
+        return days.takeIf { it in 1..365 }
+    }
 
     private fun extractReturnDays(line: String): Int? {
         val m1 = returnDaysRegex.find(line)
@@ -1556,13 +1608,16 @@ object ReceiptParser {
         purchaseDate: LocalDate?,
     ) {
         val last = items.last()
-        val wMonths = extractWarrantyMonths(line)
+        // A clause under a product may name it instead of restating the policy word: "Laptop 2 years".
+        val wMonths = if (isWarrantyLine(line)) warrantyMonthsOn(line) else null
         val wDate = lineDate?.takeIf { isWarrantyLine(line) }
             ?: wMonths?.let { months -> purchaseDate?.plusMonths(months.toLong()) }
-        val rDays = extractReturnDays(line)
+        // Each window is read only from a clause that is about it: "Exchange within 30 days" is
+        // never also the return window.
+        val rDays = if (isReturnLine(line)) returnDaysOn(line) else null
         val rDate = lineDate?.takeIf { isReturnLine(line) }
             ?: rDays?.let { days -> purchaseDate?.plusDays(days.toLong()) }
-        val xDays = extractExchangeDays(line)
+        val xDays = if (isExchangeLine(line)) exchangeDaysOn(line) else null
         val xDate = lineDate?.takeIf { isExchangeLine(line) }
             ?: xDays?.let { days -> purchaseDate?.plusDays(days.toLong()) }
         // A clause already attached to the product is never overwritten by a later generic one.
