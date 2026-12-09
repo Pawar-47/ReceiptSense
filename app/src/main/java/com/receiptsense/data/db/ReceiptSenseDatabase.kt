@@ -41,7 +41,7 @@ import com.receiptsense.data.db.entity.WarrantyEntity
         BrandLexiconEntity::class,
         SynonymLexiconEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

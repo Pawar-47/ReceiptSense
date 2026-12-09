@@ -377,6 +377,21 @@ fun PurchaseDetailsScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
+                                        // A model and a serial number belong to the product they
+                                        // were printed for, never to the receipt as a whole.
+                                        val identity = listOfNotNull(
+                                            item.modelNumber.takeIf { it.isNotBlank() }?.let { "Model $it" },
+                                            item.serialNumber.takeIf { it.isNotBlank() }?.let { "S/N $it" },
+                                        ).joinToString(" · ")
+                                        if (identity.isNotEmpty()) {
+                                            Text(
+                                                text = identity,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                         val warrantyEnd = warrantyRow?.deadline?.dueDate ?: itemWarranty?.endDate
                                         if (returnRow != null || warrantyEnd != null) {
                                             Row(

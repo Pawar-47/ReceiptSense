@@ -770,4 +770,15 @@ class ReceiptParserTest {
         val parsed = ReceiptParser.parse(text, "USD")
         assertTrue(parsed.warnings.any { it.contains("does not add up") })
     }
+
+    @Test
+    fun `a model and a serial number stay with their own product`() {
+        val text = "SHOP\nSamsung TV Model: UA55 S/N 12345 899.00\nRemote 19.00\nTOTAL 918.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf("Samsung TV", "Remote"), parsed.items.map { it.name })
+        assertEquals("UA55", parsed.items[0].modelNumber)
+        assertEquals("12345", parsed.items[0].serialNumber)
+        assertNull(parsed.items[1].modelNumber)
+        assertNull(parsed.items[1].serialNumber)
+    }
 }

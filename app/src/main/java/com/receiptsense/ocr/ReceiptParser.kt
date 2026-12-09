@@ -35,6 +35,10 @@ object ReceiptParser {
         val categoryName: String? = null,
         val subcategory: String? = null,
         val brand: String? = null,
+        /** The model number printed for this product alone, when the receipt names one. */
+        val modelNumber: String? = null,
+        /** The serial number or IMEI printed for this product alone, when the receipt gives one. */
+        val serialNumber: String? = null,
         /** The line of the receipt this product was read from; its policy lines follow it. */
         val lineIndex: Int? = null,
         /** The receipt line this product was read from, kept so a wrong mapping can be traced. */
@@ -285,6 +289,12 @@ object ReceiptParser {
 
     private val serialLabel = Regex(
         """\b(?:serial|s/n|sn|imei)\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-]{3,})""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A model number printed on a product's own line, so it stays with that product. */
+    private val modelLabel = Regex(
+        """\bmodel\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-/]{2,})""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -1656,9 +1666,14 @@ object ReceiptParser {
         val xBy = xDays?.takeIf { inlineLine != null && isExchangeLine(inlineLine) }
             ?.let { days -> purchaseDate?.plusDays(days.toLong()) }
 
-        val classification = OfflineClassifier.classifyProduct(clean)
+        // A model or serial number printed on the product's own line belongs to that product,
+        // and is kept out of its name.
+        val model = inlineLine?.let { modelLabel.find(it)?.groupValues?.get(1) }
+        val serial = inlineLine?.let { serialLabel.find(it)?.groupValues?.get(1) }
+        val productName = stripIdentityLabels(clean, model, serial).ifBlank { clean }
+        val classification = OfflineClassifier.classifyProduct(productName)
         items += Item(
-            name = clean,
+            name = productName,
             quantity = quantity,
             totalMinor = totalMinor,
             unitPriceMinor = unitPriceMinor,
@@ -1671,10 +1686,30 @@ object ReceiptParser {
             categoryName = classification.category.takeIf { it != "Other" || classification.confidence >= 0.5f },
             subcategory = classification.subcategory,
             brand = classification.matchedBrand,
+            modelNumber = model,
+            serialNumber = serial,
             lineIndex = lineIndex,
             sourceLine = inlineLine?.trim()?.takeIf { it.isNotEmpty() },
         )
         return true
+    }
+
+    /** Removes a printed "Model: X" or "S/N Y" from a product's name, keeping it as its own field. */
+    private fun stripIdentityLabels(name: String, model: String?, serial: String?): String {
+        var text = name
+        model?.let { value ->
+            text = text.replace(
+                Regex("""(?i)\bmodel\s*(?:#|no\.?|number)?\s*[:#]?\s*${Regex.escape(value)}\b"""),
+                " ",
+            )
+        }
+        serial?.let { value ->
+            text = text.replace(
+                Regex("""(?i)\b(?:serial|s/n|sn|imei)\s*(?:#|no\.?|number)?\s*[:#]?\s*${Regex.escape(value)}\b"""),
+                " ",
+            )
+        }
+        return whitespace.replace(text, " ").trim()
     }
 
     private fun cleanInlinePolicyTail(name: String): String =

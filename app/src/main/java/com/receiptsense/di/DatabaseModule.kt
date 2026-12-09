@@ -30,7 +30,7 @@ object DatabaseModule {
     fun provideDatabase(@ApplicationContext context: Context): ReceiptSenseDatabase =
         Room.databaseBuilder(context, ReceiptSenseDatabase::class.java, DATABASE_NAME)
             .addCallback(SeedCallback)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .build()
 
@@ -131,6 +131,14 @@ object DatabaseModule {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE purchase_items ADD COLUMN categoryName TEXT")
             seedCanonicalCategories(db)
+        }
+    }
+
+    /** Version 5 keeps a model and a serial number on the product they were printed for. */
+    private val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE purchase_items ADD COLUMN modelNumber TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE purchase_items ADD COLUMN serialNumber TEXT NOT NULL DEFAULT ''")
         }
     }
 

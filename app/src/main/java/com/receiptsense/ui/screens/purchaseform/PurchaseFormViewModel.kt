@@ -64,6 +64,9 @@ class PurchaseFormViewModel @Inject constructor(
         val warrantyEndDate: LocalDate? = null,
         val categoryName: String? = null,
         val suggestedWarrantyMonths: Int? = null,
+        /** The model and serial number printed for this product alone. */
+        val modelNumber: String = "",
+        val serialNumber: String = "",
     )
 
     data class UiState(
@@ -196,6 +199,8 @@ class PurchaseFormViewModel @Inject constructor(
                             warrantyEndDate = itemWarranty,
                             categoryName = item.categoryName
                                 ?: info.category.takeIf { it != "Other" },
+                            modelNumber = item.modelNumber.orEmpty(),
+                            serialNumber = item.serialNumber.orEmpty(),
                             suggestedWarrantyMonths = info.suggestedWarrantyMonths,
                         )
                     },
@@ -243,6 +248,8 @@ class PurchaseFormViewModel @Inject constructor(
                         exchangeDate = item.exchangeBy,
                         warrantyEndDate = item.warrantyEnd,
                         categoryName = item.categoryName ?: info.category.takeIf { it != "Other" },
+                        modelNumber = item.modelNumber.orEmpty(),
+                        serialNumber = item.serialNumber.orEmpty(),
                         suggestedWarrantyMonths = item.warrantyMonths ?: info.suggestedWarrantyMonths,
                     )
                 }
@@ -394,11 +401,38 @@ class PurchaseFormViewModel @Inject constructor(
         )
     }
 
+    /** Sets one product's own category, so a receipt of mixed goods is not one category. */
+    fun updateItemCategory(key: Int, categoryId: Long?) = update { current ->
+        val name = categoryId?.let { id -> current.categories.firstOrNull { it.id == id }?.name }
+        current.copy(
+            items = current.items.map {
+                if (it.key == key) it.copy(categoryName = name) else it
+            },
+        )
+    }
+
     fun updateItemQuantity(key: Int, quantity: Double) = update { current ->
         val safe = quantity.takeIf { it.isFinite() && it > 0.0 }?.coerceAtMost(9999.0) ?: 1.0
         current.copy(
             items = current.items.map {
                 if (it.key == key) it.copy(quantity = safe) else it
+            },
+        )
+    }
+
+    /** Sets one product's own model or serial number, kept with that product. */
+    fun updateItemModel(key: Int, value: String) = update { current ->
+        current.copy(
+            items = current.items.map {
+                if (it.key == key) it.copy(modelNumber = value) else it
+            },
+        )
+    }
+
+    fun updateItemSerial(key: Int, value: String) = update { current ->
+        current.copy(
+            items = current.items.map {
+                if (it.key == key) it.copy(serialNumber = value) else it
             },
         )
     }
@@ -518,6 +552,8 @@ class PurchaseFormViewModel @Inject constructor(
                         totalMinor = parsedMinor,
                         unitPriceMinor = unitMinor,
                         categoryName = item.categoryName,
+                        modelNumber = item.modelNumber,
+                        serialNumber = item.serialNumber,
                     )
                 }
 

@@ -117,6 +117,10 @@ data class PurchaseItemEntity(
     val position: Int = 0,
     /** The category this product was classified into, kept per product. Null when unknown. */
     val categoryName: String? = null,
+    /** The model number printed for this product alone, when the receipt names one. */
+    val modelNumber: String = "",
+    /** The serial number or IMEI printed for this product alone, when the receipt gives one. */
+    val serialNumber: String = "",
 )
 
 /** A page of a scanned receipt. The original capture is always preserved untouched. */

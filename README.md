@@ -16,8 +16,9 @@ catalog and dictionaries. Versions are pinned in `gradle/libs.versions.toml`.
 | Area | State |
 | --- | --- |
 | Design system (colours, type, spacing, shapes, high contrast, comfortable spacing) | Complete, light and dark |
-| Database (17 entities, FTS index, foreign keys, indexes) | Complete, schema version 4 |
+| Database (17 entities, FTS index, foreign keys, indexes) | Complete, schema version 5 |
 | Purchase CRUD, items, archive, delete, timeline | Complete |
+| Each product keeps its own category, model and serial number | Complete |
 | Deadlines (8 types), statuses, per-deadline reminders | Complete |
 | Reminder engine (AlarmManager + WorkManager repair, boot recovery, snooze, handled) | Complete |
 | Warranties as independent coverage periods, with an add-cover flow | Complete |

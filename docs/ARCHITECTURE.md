@@ -16,7 +16,7 @@ handoff this app superseded: the handoff's own files are not part of this reposi
 | Area | State |
 | --- | --- |
 | Design system (colours, type, spacing, shapes, high contrast, comfortable spacing) | Complete, light and dark |
-| Database (17 entities, FTS index, foreign keys, indexes) | Complete, schema version 3 (product, brand and synonym lexicon tables) |
+| Database (17 entities, FTS index, foreign keys, indexes) | Complete, schema version 5 (each product's own category, model and serial) |
 | Purchase CRUD, items, archive, delete, timeline | Complete |
 | Deadlines (8 types), statuses, per-deadline reminders | Complete |
 | Reminder engine (AlarmManager + WorkManager repair, boot recovery, snooze, handled) | Complete |

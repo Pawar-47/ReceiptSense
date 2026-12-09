@@ -413,6 +413,30 @@ fun PurchaseFormScreen(
                             }
 
                             if (isExpanded) {
+                                // Each product carries its own category, so one receipt of mixed
+                                // goods is not filed under a single category.
+                                CategoryPicker(
+                                    categories = state.categories,
+                                    selectedId = state.categories
+                                        .firstOrNull { it.name == item.categoryName }
+                                        ?.id,
+                                    autoSuggestedName = item.categoryName,
+                                    onSelect = { viewModel.updateItemCategory(item.key, it) },
+                                )
+                                // Identity printed for this product alone: an electronics
+                                // receipt names a model and sometimes a serial or IMEI.
+                                FormField(
+                                    label = "Model number",
+                                    value = item.modelNumber,
+                                    onValueChange = { viewModel.updateItemModel(item.key, it) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                FormField(
+                                    label = "Serial number or IMEI",
+                                    value = item.serialNumber,
+                                    onValueChange = { viewModel.updateItemSerial(item.key, it) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                                 DateField(
                                     label = "Item warranty ends",
                                     date = item.warrantyEndDate,

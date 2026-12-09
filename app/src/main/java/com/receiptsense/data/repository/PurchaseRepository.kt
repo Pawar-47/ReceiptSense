@@ -44,6 +44,9 @@ class PurchaseRepository @Inject constructor(
         val totalMinor: Long = 0,
         /** The category this product was classified into, kept per product. */
         val categoryName: String? = null,
+        /** The model and serial number printed for this product alone, when the receipt gave them. */
+        val modelNumber: String = "",
+        val serialNumber: String = "",
     )
 
     data class Draft(
@@ -135,6 +138,8 @@ class PurchaseRepository @Inject constructor(
                     unitPriceMinor = it.unitPriceMinor,
                     totalMinor = it.totalMinor,
                     categoryName = it.categoryName,
+                    modelNumber = it.modelNumber,
+                    serialNumber = it.serialNumber,
                 )
             },
         )
@@ -232,6 +237,8 @@ class PurchaseRepository @Inject constructor(
                 notes = keptNotes[item.id].orEmpty(),
                 position = index,
                 categoryName = item.categoryName?.trim()?.takeIf { it.isNotEmpty() },
+                modelNumber = item.modelNumber.trim(),
+                serialNumber = item.serialNumber.trim(),
             )
             if (entity.id > 0L) toUpdate += entity else toInsert += entity
         }
