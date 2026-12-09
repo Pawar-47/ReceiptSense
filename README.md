@@ -16,7 +16,7 @@ catalog and dictionaries. Versions are pinned in `gradle/libs.versions.toml`.
 | Area | State |
 | --- | --- |
 | Design system (colours, type, spacing, shapes, high contrast, comfortable spacing) | Complete, light and dark |
-| Database (17 entities, FTS index, foreign keys, indexes) | Complete, schema version 3 |
+| Database (17 entities, FTS index, foreign keys, indexes) | Complete, schema version 4 |
 | Purchase CRUD, items, archive, delete, timeline | Complete |
 | Deadlines (8 types), statuses, per-deadline reminders | Complete |
 | Reminder engine (AlarmManager + WorkManager repair, boot recovery, snooze, handled) | Complete |
@@ -25,7 +25,9 @@ catalog and dictionaries. Versions are pinned in `gradle/libs.versions.toml`.
 | Full-text search (Room FTS4) over merchant, product, notes, OCR text, serial, order number | Complete |
 | Receipt scanning (ML Kit Document Scanner), gallery and PDF import | Complete |
 | OCR reading of up to three pages, rows rebuilt in reading order | Complete |
-| Context-aware receipt parsing, return, exchange and warranty windows from the receipt | Complete |
+| Currency and amount recognition (glyphs, codes, decimal commas, grouped digits), checked against the receipt's own numbers | Complete |
+| Context-aware receipt parsing with a category, warranty, return and exchange window per product | Complete |
+| Date recognition across printed formats (numeric, textual, compact), validated before use | Complete |
 | Offline product/brand/synonym catalog (4,300 entries): classification and autocomplete | Complete |
 | OCR review with editable suggestions and duplicate detection | Complete |
 | Backup and restore (versioned ZIP with `backup.json` + original files) | Complete |

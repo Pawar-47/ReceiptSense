@@ -146,6 +146,9 @@ interface PurchaseDao {
     @Query("SELECT * FROM purchase_items WHERE purchaseId = :purchaseId ORDER BY position")
     fun observeItems(purchaseId: Long): Flow<List<PurchaseItemEntity>>
 
+    @Query("SELECT * FROM purchase_items WHERE purchaseId = :purchaseId ORDER BY position")
+    suspend fun getItemsFor(purchaseId: Long): List<PurchaseItemEntity>
+
     @Query("SELECT * FROM purchase_items")
     suspend fun getAllItems(): List<PurchaseItemEntity>
 

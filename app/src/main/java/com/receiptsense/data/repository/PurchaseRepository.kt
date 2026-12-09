@@ -215,6 +215,12 @@ class PurchaseRepository @Inject constructor(
         }
         val toUpdate = mutableListOf<PurchaseItemEntity>()
         val toInsert = mutableListOf<PurchaseItemEntity>()
+        // An edit rewrites the items it shows; a note kept on an item it did not show stays.
+        val keptNotes = if (draft.isNew) {
+            emptyMap()
+        } else {
+            purchaseDao.getItemsFor(purchaseId).associate { it.id to it.notes }
+        }
         draft.items.forEachIndexed { index, item ->
             val entity = PurchaseItemEntity(
                 id = if (draft.isNew) 0L else item.id,
@@ -223,6 +229,7 @@ class PurchaseRepository @Inject constructor(
                 quantity = item.quantity,
                 unitPriceMinor = item.unitPriceMinor,
                 totalMinor = item.totalMinor,
+                notes = keptNotes[item.id].orEmpty(),
                 position = index,
                 categoryName = item.categoryName?.trim()?.takeIf { it.isNotEmpty() },
             )
