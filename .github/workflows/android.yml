@@ -35,7 +35,7 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace assembleDebug testDebugUnitTest 2>&1 | tee build.log
+          ./gradlew --no-daemon assembleDebug testDebugUnitTest 2>&1 | tee build.log
 
       # The log is read on a phone, where only the end of it is visible: the compiler
       # errors and the failed tests are repeated here, last.

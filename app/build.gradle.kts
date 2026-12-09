@@ -111,6 +111,18 @@ android {
         }
     }
 
+    // A failing unit test prints its own assertion in the build log, which is where a build
+    // read from a phone can be diagnosed without the HTML report.
+    testOptions {
+        unitTests.all {
+            it.testLogging {
+                events("failed")
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showStackTraces = false
+            }
+        }
+    }
+
     sourceSets["androidTest"].assets.srcDir("$projectDir/schemas")
 }
 
