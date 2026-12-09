@@ -781,4 +781,88 @@ class ReceiptParserTest {
         assertNull(parsed.items[1].modelNumber)
         assertNull(parsed.items[1].serialNumber)
     }
+
+    @Test
+    fun `a single named footer warranty is not spread to every product`() {
+        val parsed = ReceiptParser.parse(
+            """
+                SHOP
+                Date 01/02/2026
+                Laptop 1000.00
+                Charger 50.00
+                TOTAL 1050.00
+                Warranty: Laptop 2 years
+            """.trimIndent(),
+            "USD",
+        )
+        assertEquals(24, parsed.items[0].warrantyMonths)
+        assertNull(parsed.items[1].warrantyMonths)
+        assertNull(parsed.warrantyEnd)
+    }
+
+    @Test
+    fun `a named footer return clause is not treated as the receipt policy`() {
+        val parsed = ReceiptParser.parse(
+            """
+                SHOP
+                Date 01/02/2026
+                Jacket 90.00
+                Boots 120.00
+                TOTAL 210.00
+                Jacket return within 14 days
+            """.trimIndent(),
+            "USD",
+        )
+        assertEquals(14, parsed.items[0].returnDays)
+        assertNull(parsed.items[1].returnDays)
+        assertNull(parsed.returnBy)
+    }
+
+    @Test
+    fun `subtotal tax disagreement is shown for manual verification`() {
+        val parsed = ReceiptParser.parse(
+            """
+                SHOP
+                Subtotal 100.00
+                Tax 20.00
+                Total 120.09
+            """.trimIndent(),
+            "USD",
+        )
+        assertEquals(12009L, parsed.totalMinor)
+        assertTrue(parsed.warnings.any { it.contains("Subtotal plus tax") })
+    }
+
+    @Test
+    fun `an item split across name and price lines retains both lines as evidence`() {
+        val parsed = ReceiptParser.parse(
+            """
+                SHOP
+                Wireless Keyboard
+                Qty: 2
+                25.00
+                TOTAL 50.00
+            """.trimIndent(),
+            "USD",
+        )
+        assertTrue(parsed.items.single().sourceLine.orEmpty().contains("Wireless Keyboard"))
+        assertTrue(parsed.items.single().sourceLine.orEmpty().contains("25.00"))
+    }
+
+    @Test
+    fun `unlabelled original and discounted amounts do not invent a unit price`() {
+        val parsed = ReceiptParser.parse(
+            """
+                SHOP
+                Widget 100.00 80.00
+                TOTAL 80.00
+            """.trimIndent(),
+            "USD",
+        )
+        assertEquals(8000L, parsed.items.single().totalMinor)
+        assertNull(parsed.items.single().unitPriceMinor)
+        assertTrue(parsed.warnings.any { it.contains("multiple amounts") })
+    }
 }
+
+

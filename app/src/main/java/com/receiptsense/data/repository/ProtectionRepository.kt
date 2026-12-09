@@ -125,11 +125,13 @@ class ProtectionRepository @Inject constructor(
         openedDate: LocalDate,
         currencyCode: String,
         notes: String = "",
+        purchaseItemId: Long? = null,
     ): Long = database.withTransaction {
         val now = Instant.now(clock)
         val id = protectionDao.insertClaim(
             ClaimEntity(
                 purchaseId = purchaseId,
+                purchaseItemId = purchaseItemId,
                 type = type,
                 status = ClaimStatus.OPEN,
                 problem = problem.trim(),

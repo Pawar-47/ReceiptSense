@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class ClaimsViewModel @Inject constructor(
     private val protectionRepository: ProtectionRepository,
-    purchaseRepository: PurchaseRepository,
+    private val purchaseRepository: PurchaseRepository,
     private val claimStartRequest: ClaimStartRequest,
     private val clock: Clock,
 ) : ViewModel() {
@@ -92,6 +92,10 @@ class ClaimsViewModel @Inject constructor(
         sheetOpen.value = true
     }
 
+    /** The products of the chosen receipt, so a claim can name one. */
+    suspend fun itemsFor(purchaseId: Long): List<com.receiptsense.data.db.entity.PurchaseItemEntity> =
+        purchaseRepository.getItemsOnce(purchaseId)
+
     fun closeSheet() {
         sheetOpen.value = false
         preselectedPurchaseId.value = null
@@ -99,6 +103,7 @@ class ClaimsViewModel @Inject constructor(
 
     fun createClaim(
         purchaseId: Long,
+        purchaseItemId: Long?,
         type: ClaimType,
         problem: String,
         reference: String,
@@ -111,6 +116,7 @@ class ClaimsViewModel @Inject constructor(
         viewModelScope.launch {
             protectionRepository.createClaim(
                 purchaseId = purchaseId,
+                purchaseItemId = purchaseItemId,
                 type = type,
                 problem = problem,
                 referenceNumber = reference,

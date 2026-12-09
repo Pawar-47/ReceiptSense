@@ -436,7 +436,7 @@ object ReceiptParser {
         val attachedLines = mutableSetOf<Int>()
         val rawItems = guessItems(rawLines, columnLines, dates, purchaseDate, fractionDigits, attachedLines)
         // Clauses written on or under a product are that product's; only the rest describe the receipt.
-        val policy = parsePolicies(lines, dates, purchaseDate, attachedLines)
+        val policy = parsePolicies(lines, dates, purchaseDate, attachedLines, rawItems)
         val items = itemsWithPolicies(rawItems, policy, purchaseDate)
 
         val rawSubtotal = guessSubtotal(lines, fractionDigits)
@@ -464,11 +464,24 @@ object ReceiptParser {
                 ) {
                     add("${item.name}: $qty × the unit price does not add up to its line total — please check the quantity and price")
                 }
+                val source = item.sourceLine.orEmpty()
+                if (unit == null && moneyOn(source, fractionDigits = fractionDigits).size > 1 &&
+                    !hasExplicitUnitMarker(source)
+                ) {
+                    add("${item.name}: multiple amounts appear on the product line; confirm which amount is the final line total")
+                }
             }
+            val subtotal = reconciled.subtotalMinor
+            val tax = reconciled.taxMinor
             val total = reconciled.totalMinor
-            if (itemSumAll != null && total != null && total != itemSumAll &&
-                reconciled.subtotalMinor == null && reconciled.taxMinor == null
+            if (subtotal != null && tax != null && total != null &&
+                kotlin.math.abs(subtotal + tax - total) > 1L
             ) {
+                add("Subtotal plus tax does not match the receipt total — please check the printed amounts")
+            }
+            if (itemSumAll != null && subtotal != null && kotlin.math.abs(itemSumAll - subtotal) > 1L) {
+                add("The item lines add up to ${formatMinor(itemSumAll, fractionDigits)} but the subtotal reads ${formatMinor(subtotal, fractionDigits)} — please check")
+            } else if (itemSumAll != null && total != null && total != itemSumAll && subtotal == null && tax == null) {
                 add("The item prices add up to ${formatMinor(itemSumAll, fractionDigits)} but the total reads ${formatMinor(total, fractionDigits)} — please check")
             }
         }
@@ -970,6 +983,17 @@ object ReceiptParser {
         val text: String = "",
     )
 
+    private val genericPolicyContextWords = setOf(
+        "from", "of", "the", "purchase", "delivery", "invoice", "date", "valid", "starting",
+        "start", "ends", "end", "expire", "expires", "effective", "after", "manufacturer",
+        "retailer", "seller", "store", "brand", "official", "limited", "extended", "parts",
+        "labour", "labor", "coverage", "covered", "warranty", "guarantee", "return", "returns",
+        "refund", "exchange", "exchanges", "policy", "period", "window", "deadline", "within",
+        "days", "day", "weeks", "week", "months", "month", "years", "year", "yr", "yrs",
+        "mo", "mos", "for", "up", "to", "only", "no", "and", "or", "all", "items", "products",
+        "final", "sale", "non", "refundable", "returnable", "accepted", "allowed",
+    )
+
     private data class PolicyResult(
         val returnBy: LocalDate? = null,
         val exchangeBy: LocalDate? = null,
@@ -985,10 +1009,18 @@ object ReceiptParser {
         dates: List<DatedLine>,
         purchase: LocalDate?,
         attachedLines: Set<Int>,
+        items: List<Item>,
     ): PolicyResult {
-        val lowerJoined = lines.joinToString("\n").lowercase(Locale.ROOT)
-        val noReturns = OfflineDictionaries.noReturnPhrases.any { lowerJoined.contains(it) }
-        val exchangeOnly = OfflineDictionaries.exchangeOnlyPhrases.any { lowerJoined.contains(it) }
+        val receiptPolicyLines = lines.withIndex()
+            .filter { (index, _) -> index !in attachedLines }
+            .map { it.value }
+            .filterNot { hasNamedPolicySubject(it, items) }
+        val noReturns = receiptPolicyLines.any { line ->
+            OfflineDictionaries.noReturnPhrases.any { line.lowercase(Locale.ROOT).contains(it) }
+        }
+        val exchangeOnly = receiptPolicyLines.any { line ->
+            OfflineDictionaries.exchangeOnlyPhrases.any { line.lowercase(Locale.ROOT).contains(it) }
+        }
 
         val statements = mutableListOf<PolicyStatement>()
         lines.forEachIndexed { index, line ->
@@ -1039,15 +1071,18 @@ object ReceiptParser {
 
         // One statement settles the whole receipt; several belong to the products they were written for.
         fun receiptWide(kind: PolicyKind): PolicyStatement? {
-            val matching = meaningful.filter { it.kind == kind }.map { it to resolveDate(it, purchase) }
+            val matching = meaningful
+                .filter { it.kind == kind && !hasNamedPolicySubject(it.text, items) }
+                .map { it to resolveDate(it, purchase) }
             if (matching.isEmpty() || matching.any { (_, date) -> date == null }) return null
-        val resolvedDates = matching.map { it.second }.distinct()
+            val resolvedDates = matching.map { it.second }.distinct()
             return matching.first().first.takeIf { resolvedDates.size == 1 }
         }
 
         val warrantyStatement = receiptWide(PolicyKind.WARRANTY)
-        val returnStatement = meaningful.firstOrNull { it.kind == PolicyKind.RETURN }
-            ?.takeIf { !noReturns && receiptWide(PolicyKind.RETURN) != null }
+        val returnStatement = meaningful.firstOrNull {
+            it.kind == PolicyKind.RETURN && !hasNamedPolicySubject(it.text, items)
+        }?.takeIf { !noReturns && receiptWide(PolicyKind.RETURN) != null }
         val exchangeStatement = receiptWide(PolicyKind.EXCHANGE)
 
         val summaryParts = buildList {
@@ -1107,7 +1142,9 @@ object ReceiptParser {
         val lines = items.mapNotNull { it.lineIndex }
         val firstLine = lines.minOrNull() ?: return items
         val lastLine = lines.maxOrNull() ?: return items
-        val block = policy.statements.filter { it.index < firstLine || it.index > lastLine }
+        val block = policy.statements
+            .filter { it.index < firstLine || it.index > lastLine }
+            .filterNot { hasNamedPolicySubject(it.text, items) }
         // A clause that names its product ("Warranty: Laptop 2 years, Charger 6 months") belongs
         // to that product alone, wherever on the receipt it was printed.
         var result = items.map { item ->
@@ -1143,10 +1180,18 @@ object ReceiptParser {
     }
 
     /**
-     * True when a policy clause names this product: every significant word of the product's name
-     * appears in the clause ("Laptop 2 years" names "APPLE MacBook Laptop"), so a clause written
-     * for one product is never spread over the others.
+     * A policy can be product-specific even if its wording only names a short form of the product
+     * ("Laptop" for "Apple MacBook Laptop"). Match a product name when every meaningful word in
+     * the clause is present; separately, detect any non-policy subject so an unmatched named clause
+     * is never mistaken for a shared receipt policy and spread across all products.
      */
+    private fun hasNamedPolicySubject(clause: String, items: List<Item>): Boolean {
+        if (items.any { mentionsItem(clause, it) }) return true
+        val words = normaliseWord(clause).split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 3 && it.any(Char::isLetter) }
+        return words.any { it !in labelWords && it !in genericPolicyContextWords }
+    }
+
     private fun mentionsItem(clause: String, item: Item): Boolean {
         if (clause.isBlank()) return false
         val clauseWords = normaliseWord(clause).split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.toSet()
@@ -1597,6 +1642,11 @@ object ReceiptParser {
                     lineIndex = itemLineIndex,
                     purchaseDate = purchaseDate,
                     unitPriceMinor = amounts.first,
+                    sourceEvidence = if (fromPending) {
+                        listOf(rawLines[itemLineIndex], rawLine).distinct().joinToString(" | ")
+                    } else {
+                        rawLine
+                    },
                 ) && fromPending
             ) {
                 // Clauses printed between the name and its price are this product's alone.
@@ -1652,6 +1702,7 @@ object ReceiptParser {
         lineIndex: Int,
         purchaseDate: LocalDate?,
         unitPriceMinor: Long? = null,
+        sourceEvidence: String? = null,
     ): Boolean {
         val clean = cleanInlinePolicyTail(name).trim()
         if (clean.length !in 2..60) return false
@@ -1691,7 +1742,7 @@ object ReceiptParser {
             modelNumber = model,
             serialNumber = serial,
             lineIndex = lineIndex,
-            sourceLine = inlineLine?.trim()?.takeIf { it.isNotEmpty() },
+            sourceLine = (sourceEvidence ?: inlineLine)?.trim()?.takeIf { it.isNotEmpty() },
         )
         return true
     }
@@ -1804,19 +1855,28 @@ object ReceiptParser {
     }
 
     /**
-     * Splits a priced line into (unit price, line total). Two printed prices are unit then total
-     * ("2 @ 500.00 1000.00"); a single price beside an explicit per-unit marker ("2 @ 500.00",
-     * "500.00 each") is a unit price, so the line total is quantity × unit instead of the unit
-     * price being stored as if it were the whole line.
+     * A per-unit amount is accepted only when the receipt labels it or the count and line total
+     * independently confirm it. Two unlabelled amounts may be a before/after-discount pair, so the
+     * last printed amount is the line total unless quantity arithmetic supports the unit mapping.
      */
+    private fun hasExplicitUnitMarker(line: String): Boolean =
+        Regex("""(?i)(@|per\s+(?:unit|item|piece|each)|\beach\b|/\s*ea\b)""")
+            .containsMatchIn(line) || Regex("""^\s*\d{1,3}\s*[xX×*]\s+\S""").containsMatchIn(line)
+
     private fun lineAmounts(prices: List<MoneyToken>, quantity: Int?, line: String): Pair<Long?, Long?> {
         if (prices.isEmpty()) return null to null
-        if (prices.size >= 2) return prices.first().minor to prices.last().minor
+        if (prices.size >= 2) {
+            val arithmeticSupportsUnit = quantity != null && multipliesOut(quantity, prices)
+            return if (hasExplicitUnitMarker(line) || arithmeticSupportsUnit) {
+                prices.first().minor to prices.last().minor
+            } else {
+                null to prices.last().minor
+            }
+        }
         val price = prices.single().minor
         // "2 @ 500.00", "500.00 each", and the POS prefix "2 x Coffee Mug 500.00" all print a
         // price per unit, so the line total is the count times that price.
-        val explicitUnit = Regex("""(?i)(@|per\s+(?:unit|item|piece|each)|\beach\b|/\s*ea\b)""")
-            .containsMatchIn(line) || Regex("""^\s*\d{1,3}\s*[xX×*]\s+\S""").containsMatchIn(line)
+        val explicitUnit = hasExplicitUnitMarker(line)
         return if (explicitUnit && quantity != null && quantity > 1) {
             price to price * quantity
         } else if (explicitUnit) {

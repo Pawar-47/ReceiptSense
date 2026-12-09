@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -41,6 +42,8 @@ class ClaimDetailsViewModel @Inject constructor(
         val loading: Boolean = true,
         val claim: ClaimEntity? = null,
         val purchase: PurchaseEntity? = null,
+        /** The product the claim is about, when the receipt named one. */
+        val item: com.receiptsense.data.db.entity.PurchaseItemEntity? = null,
         val repairs: List<RepairRecordEntity> = emptyList(),
         val activity: List<ActivityEventEntity> = emptyList(),
         val addingRepair: Boolean = false,
@@ -57,19 +60,31 @@ class ClaimDetailsViewModel @Inject constructor(
     private val purchaseFlow = claimFlow.flatMapLatest { claim ->
         if (claim == null) flowOf(null) else purchaseRepository.observePurchase(claim.purchaseId)
     }
+    private val itemFlow = claimFlow.flatMapLatest { claim ->
+        val itemId = claim?.purchaseItemId
+        if (itemId == null || itemId <= 0L) {
+            flowOf(null)
+        } else {
+            purchaseRepository.observeItems(claim.purchaseId).map { items ->
+                items.firstOrNull { item -> item.id == itemId }
+            }
+        }
+    }
 
     private val data = combine(
         claimFlow,
         purchaseFlow,
+        itemFlow,
         protectionRepository.observeRepairsForClaim(claimId),
         protectionRepository.observeActivityForClaim(claimId),
-    ) { claim, purchase, repairs, activity ->
-        DataSnapshot(claim, purchase, repairs, activity)
+    ) { claim, purchase, item, repairs, activity ->
+        DataSnapshot(claim, purchase, item, repairs, activity)
     }
 
     private data class DataSnapshot(
         val claim: ClaimEntity?,
         val purchase: PurchaseEntity?,
+        val item: com.receiptsense.data.db.entity.PurchaseItemEntity?,
         val repairs: List<RepairRecordEntity>,
         val activity: List<ActivityEventEntity>,
     )
@@ -84,6 +99,7 @@ class ClaimDetailsViewModel @Inject constructor(
             loading = false,
             claim = snapshot.claim,
             purchase = snapshot.purchase,
+            item = snapshot.item,
             repairs = snapshot.repairs,
             activity = snapshot.activity,
             addingRepair = repairSheet,

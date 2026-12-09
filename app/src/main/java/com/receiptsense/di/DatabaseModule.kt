@@ -30,7 +30,7 @@ object DatabaseModule {
     fun provideDatabase(@ApplicationContext context: Context): ReceiptSenseDatabase =
         Room.databaseBuilder(context, ReceiptSenseDatabase::class.java, DATABASE_NAME)
             .addCallback(SeedCallback)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .build()
 
@@ -139,6 +139,13 @@ object DatabaseModule {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE purchase_items ADD COLUMN modelNumber TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE purchase_items ADD COLUMN serialNumber TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
+    /** Version 6 names the product a claim is about, so a receipt keeps a claim per product. */
+    private val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE claims ADD COLUMN purchaseItemId INTEGER")
         }
     }
 

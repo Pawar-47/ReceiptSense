@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.receiptsense.R
 import com.receiptsense.core.util.Dates
 import com.receiptsense.data.db.entity.PurchaseEntity
+import com.receiptsense.data.db.entity.PurchaseItemEntity
 import com.receiptsense.domain.model.ClaimStatus
 import com.receiptsense.domain.model.ClaimType
 import com.receiptsense.ui.components.Avatar
@@ -221,6 +223,7 @@ fun ClaimsScreen(
         NewClaimSheet(
             purchases = state.purchases,
             preselectedPurchaseId = state.preselectedPurchaseId,
+            onLoadItems = viewModel::itemsFor,
             onDismiss = viewModel::closeSheet,
             onCreate = viewModel::createClaim,
         )
@@ -354,13 +357,19 @@ private fun ClaimCard(card: ClaimsViewModel.Card, onClick: () -> Unit) {
 private fun NewClaimSheet(
     purchases: List<PurchaseEntity>,
     preselectedPurchaseId: Long?,
+    onLoadItems: suspend (Long) -> List<PurchaseItemEntity>,
     onDismiss: () -> Unit,
-    onCreate: (Long, ClaimType, String, String, String, String, String, String) -> Unit,
+    onCreate: (Long, Long?, ClaimType, String, String, String, String, String, String) -> Unit,
 ) {
     var purchase by remember(purchases, preselectedPurchaseId) {
         mutableStateOf(
             purchases.firstOrNull { it.id == preselectedPurchaseId } ?: purchases.firstOrNull(),
         )
+    }
+    var items by remember(purchase?.id) { mutableStateOf<List<PurchaseItemEntity>>(emptyList()) }
+    var item by remember(purchase?.id) { mutableStateOf<PurchaseItemEntity?>(null) }
+    LaunchedEffect(purchase?.id) {
+        items = purchase?.id?.let { onLoadItems(it) } ?: emptyList()
     }
     var type by remember { mutableStateOf(ClaimType.REPAIR) }
     var problem by remember { mutableStateOf("") }
@@ -370,6 +379,7 @@ private fun NewClaimSheet(
     var email by remember { mutableStateOf("") }
     var purchaseMenu by remember { mutableStateOf(false) }
     var typeMenu by remember { mutableStateOf(false) }
+    var itemMenu by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -404,6 +414,35 @@ private fun NewClaimSheet(
                             purchaseMenu = false
                         },
                     )
+                }
+            }
+
+            // A receipt can hold several products: the claim names the one it is about.
+            if (items.isNotEmpty()) {
+                PickerField(
+                    label = "Product on the receipt",
+                    value = item?.name ?: "Whole purchase",
+                    expanded = itemMenu,
+                    onExpand = { itemMenu = true },
+                    onDismiss = { itemMenu = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Whole purchase") },
+                        onClick = {
+                            item = null
+                            itemMenu = false
+                        },
+                    )
+                    HorizontalDivider()
+                    items.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.name) },
+                            onClick = {
+                                item = option
+                                itemMenu = false
+                            },
+                        )
+                    }
                 }
             }
 
@@ -467,6 +506,7 @@ private fun NewClaimSheet(
                 onClick = {
                     onCreate(
                         purchase?.id ?: 0L,
+                        item?.id,
                         type,
                         problem,
                         reference,

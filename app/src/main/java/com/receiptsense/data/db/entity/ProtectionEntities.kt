@@ -157,6 +157,11 @@ data class WarrantyEntity(
 data class ClaimEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val purchaseId: Long,
+    /**
+     * The product on the receipt this claim is about, or null when it concerns the whole
+     * purchase, so a receipt with several products keeps a claim per product.
+     */
+    val purchaseItemId: Long? = null,
     val type: ClaimType = ClaimType.REPAIR,
     val status: ClaimStatus = ClaimStatus.OPEN,
     val problem: String = "",

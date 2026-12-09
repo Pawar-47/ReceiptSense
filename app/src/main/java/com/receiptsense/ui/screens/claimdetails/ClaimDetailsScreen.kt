@@ -162,6 +162,14 @@ fun ClaimDetailsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            // The product the claim is about, when the receipt named one.
+                            state.item?.let { item ->
+                                Text(
+                                    text = "Product: ${item.name}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.width(Dimens.gutterSm))

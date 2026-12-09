@@ -47,6 +47,8 @@ class PurchaseRepository @Inject constructor(
         /** The model and serial number printed for this product alone, when the receipt gave them. */
         val modelNumber: String = "",
         val serialNumber: String = "",
+        /** A note kept about this product alone. Empty keeps whatever is already stored. */
+        val notes: String = "",
     )
 
     data class Draft(
@@ -105,6 +107,9 @@ class PurchaseRepository @Inject constructor(
 
     fun observeItems(purchaseId: Long) = purchaseDao.observeItems(purchaseId)
 
+    /** A one-off read of a receipt's products, for pickers that load on selection. */
+    suspend fun getItemsOnce(purchaseId: Long) = purchaseDao.getItemsFor(purchaseId)
+
     fun observeDocuments(purchaseId: Long) = purchaseDao.observeDocuments(purchaseId)
 
     fun observeAttachments(purchaseId: Long) = purchaseDao.observeAttachments(purchaseId)
@@ -140,6 +145,7 @@ class PurchaseRepository @Inject constructor(
                     categoryName = it.categoryName,
                     modelNumber = it.modelNumber,
                     serialNumber = it.serialNumber,
+                    notes = it.notes,
                 )
             },
         )
@@ -234,7 +240,7 @@ class PurchaseRepository @Inject constructor(
                 quantity = item.quantity,
                 unitPriceMinor = item.unitPriceMinor,
                 totalMinor = item.totalMinor,
-                notes = keptNotes[item.id].orEmpty(),
+                notes = item.notes.ifBlank { keptNotes[item.id].orEmpty() },
                 position = index,
                 categoryName = item.categoryName?.trim()?.takeIf { it.isNotEmpty() },
                 modelNumber = item.modelNumber.trim(),
