@@ -16,13 +16,13 @@ catalog and dictionaries. Versions are pinned in `gradle/libs.versions.toml`.
 | Area | State |
 | --- | --- |
 | Design system (colours, type, spacing, shapes, high contrast, comfortable spacing) | Complete, light and dark |
-| Database (17 entities, FTS index, foreign keys, indexes) | Complete, schema version 5 |
+| Database (17 entities, FTS index, foreign keys, indexes) | Complete, schema version 6 |
 | Purchase CRUD, items, archive, delete, timeline | Complete |
-| Each product keeps its own category, model and serial number | Complete |
+| Each product keeps its own category, model, serial number and note | Complete |
 | Deadlines (8 types), statuses, per-deadline reminders | Complete |
 | Reminder engine (AlarmManager + WorkManager repair, boot recovery, snooze, handled) | Complete |
 | Warranties as independent coverage periods, with an add-cover flow | Complete |
-| Claims, repairs, activity timeline | Complete |
+| Claims, repairs, activity timeline; a claim names the product it is about | Complete |
 | Full-text search (Room FTS4) over merchant, product, notes, OCR text, serial, order number | Complete |
 | Receipt scanning (ML Kit Document Scanner), gallery and PDF import | Complete |
 | OCR reading of up to three pages, rows rebuilt in reading order | Complete |
@@ -30,6 +30,7 @@ catalog and dictionaries. Versions are pinned in `gradle/libs.versions.toml`.
 | Context-aware receipt parsing with a category, warranty, return and exchange window per product | Complete |
 | Quantity, unit price and line total mapped per product, with the receipt's own maths validated and disagreements flagged for a check | Complete |
 | Date recognition across printed formats (numeric, textual, compact), validated before use | Complete |
+| Quotations, proforma invoices, orders and delivery notes are recognised and flagged as not-yet-paid documents | Complete |
 | Offline product/brand/synonym catalog (4,300 entries): classification and autocomplete | Complete |
 | OCR review with editable suggestions and duplicate detection | Complete |
 | Backup and restore (versioned ZIP with `backup.json` + original files) | Complete |

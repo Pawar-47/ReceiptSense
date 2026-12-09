@@ -863,6 +863,32 @@ class ReceiptParserTest {
         assertNull(parsed.items.single().unitPriceMinor)
         assertTrue(parsed.warnings.any { it.contains("multiple amounts") })
     }
+
+    @Test
+    fun `a quotation is flagged as not a completed purchase`() {
+        val parsed = ReceiptParser.parse(
+            """
+                SHOP
+                PROFORMA INVOICE
+                Widget 10.00
+                TOTAL 10.00
+            """.trimIndent(),
+            "USD",
+        )
+        assertTrue(parsed.warnings.any { it.contains("not a completed purchase") })
+        assertEquals(1000L, parsed.items.single().totalMinor)
+    }
+
+    @Test
+    fun `a delivery note is flagged but a plain receipt is not`() {
+        val flagged = ReceiptParser.parse(
+            "SHOP\nDelivery Note #482\nWidget 10.00\nTOTAL 10.00",
+            "USD",
+        )
+        assertTrue(flagged.warnings.any { it.contains("delivery note") })
+        val plain = ReceiptParser.parse("SHOP\nWidget 10.00\nTOTAL 10.00", "USD")
+        assertTrue(plain.warnings.isEmpty())
+    }
 }
 
 

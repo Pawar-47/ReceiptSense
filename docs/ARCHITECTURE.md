@@ -16,7 +16,7 @@ handoff this app superseded: the handoff's own files are not part of this reposi
 | Area | State |
 | --- | --- |
 | Design system (colours, type, spacing, shapes, high contrast, comfortable spacing) | Complete, light and dark |
-| Database (17 entities, FTS index, foreign keys, indexes) | Complete, schema version 5 (each product's own category, model and serial) |
+| Database (17 entities, FTS index, foreign keys, indexes) | Complete, schema version 6 (each product's own category, model, serial and note; a claim names its product) |
 | Purchase CRUD, items, archive, delete, timeline | Complete |
 | Deadlines (8 types), statuses, per-deadline reminders | Complete |
 | Reminder engine (AlarmManager + WorkManager repair, boot recovery, snooze, handled) | Complete |
@@ -216,6 +216,12 @@ com.receiptsense
   picker's temporary file, so an expired grant cannot blank a page; and a page already saved —
   by file hash as well as by shop, day, amount and reference — offers the saved purchase instead
   of a second copy.
+- **A claim names its product.** The new-claim sheet lists the receipt's products, the claim
+  stores which one it concerns, and the claim details show that product — so three products on
+  one receipt keep three claims, and a claim on the whole receipt stays receipt-wide.
+- **A quotation is not a receipt.** A proforma invoice, purchase order, quotation, estimate,
+  delivery note, packing slip or order confirmation is still scanned and editable, but the
+  review says plainly that it is not a completed purchase.
 
 ## Building
 

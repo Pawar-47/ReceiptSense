@@ -67,6 +67,8 @@ class PurchaseFormViewModel @Inject constructor(
         /** The model and serial number printed for this product alone. */
         val modelNumber: String = "",
         val serialNumber: String = "",
+        /** A note kept about this product alone, editable on its row. */
+        val notes: String = "",
     )
 
     data class UiState(
@@ -202,6 +204,7 @@ class PurchaseFormViewModel @Inject constructor(
                             modelNumber = item.modelNumber.orEmpty(),
                             serialNumber = item.serialNumber.orEmpty(),
                             suggestedWarrantyMonths = info.suggestedWarrantyMonths,
+                            notes = item.notes,
                         )
                     },
                     categories = categories,
@@ -437,6 +440,15 @@ class PurchaseFormViewModel @Inject constructor(
         )
     }
 
+    /** Sets one product's own note, kept with that product through the save. */
+    fun updateItemNotes(key: Int, value: String) = update { current ->
+        current.copy(
+            items = current.items.map {
+                if (it.key == key) it.copy(notes = value) else it
+            },
+        )
+    }
+
     fun updateItemWarranty(key: Int, warrantyEnd: LocalDate?) = update { current ->
         current.copy(
             items = current.items.map {
@@ -554,6 +566,7 @@ class PurchaseFormViewModel @Inject constructor(
                         categoryName = item.categoryName,
                         modelNumber = item.modelNumber,
                         serialNumber = item.serialNumber,
+                        notes = item.notes,
                     )
                 }
 

@@ -254,6 +254,23 @@ object ReceiptParser {
     )
     private val metaPhrases = listOf("customer copy", "please keep", "for your records")
 
+    /**
+     * A document that is not a completed purchase. Quotations, orders and delivery notes are
+     * stored the same way, but their extraction is flagged so a quote is never mistaken for
+     * a receipt that was paid.
+     */
+    private val nonPurchaseDocuments = listOf(
+        "proforma invoice" to "proforma invoice",
+        "purchase order" to "purchase order",
+        "quotation" to "quotation",
+        "quote #" to "quotation",
+        "estimate only" to "estimate",
+        "delivery note" to "delivery note",
+        "packing slip" to "packing slip",
+        "order confirmation" to "order confirmation",
+        "not an invoice" to "draft document",
+    )
+
     private val policyWords = listOf(
         "return polic", "returns polic", "return within", "return period", "return window",
         "return by", "return deadline", "may be returned", "return or exchange", "exchange or return",
@@ -491,6 +508,14 @@ object ReceiptParser {
             merchantName = merchant,
         )
 
+        // A quotation or an order is not a receipt: say so rather than file it as one.
+        val document = nonPurchaseDocuments
+            .firstOrNull { (phrase, _) -> lines.any { it.lowercase(Locale.ROOT).contains(phrase) } }
+            ?.second
+        val documentWarnings = document?.let {
+            listOf("This looks like a $it, not a completed purchase — check before saving")
+        } ?: emptyList()
+
         return Suggestion(
             merchant = merchant,
             product = product,
@@ -501,7 +526,7 @@ object ReceiptParser {
             subtotalMinor = reconciled.subtotalMinor,
             taxMinor = reconciled.taxMinor,
             repaired = reconciled.repairs,
-            warnings = warnings,
+            warnings = warnings + documentWarnings,
             currencyCode = currency,
             returnBy = policy.returnBy,
             warrantyEnd = policy.warrantyEnd,

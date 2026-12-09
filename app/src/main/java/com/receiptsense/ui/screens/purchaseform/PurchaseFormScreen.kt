@@ -437,6 +437,14 @@ fun PurchaseFormScreen(
                                     onValueChange = { viewModel.updateItemSerial(item.key, it) },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
+                                FormField(
+                                    label = "Item note",
+                                    value = item.notes,
+                                    onValueChange = { viewModel.updateItemNotes(item.key, it) },
+                                    placeholder = "Colour, size, batch number…",
+                                    maxLines = 2,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                                 DateField(
                                     label = "Item warranty ends",
                                     date = item.warrantyEndDate,
