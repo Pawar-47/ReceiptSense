@@ -1521,7 +1521,9 @@ object ReceiptParser {
                 return@forEachIndexed
             }
 
-            if (isMetaLine(line)) {
+            // A line that prices a product is a product line even when it also prints a model or
+            // a serial number: "Samsung TV S/N 12345 899.00" is what was bought.
+            if (isMetaLine(line) && moneyOn(line, fractionDigits = fractionDigits, rawLine = rawLine).isEmpty()) {
                 pending = null
                 return@forEachIndexed
             }

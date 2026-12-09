@@ -1,5 +1,6 @@
 package com.receiptsense.data.db.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -118,8 +119,10 @@ data class PurchaseItemEntity(
     /** The category this product was classified into, kept per product. Null when unknown. */
     val categoryName: String? = null,
     /** The model number printed for this product alone, when the receipt names one. */
+    @ColumnInfo(defaultValue = "")
     val modelNumber: String = "",
     /** The serial number or IMEI printed for this product alone, when the receipt gives one. */
+    @ColumnInfo(defaultValue = "")
     val serialNumber: String = "",
 )
 
