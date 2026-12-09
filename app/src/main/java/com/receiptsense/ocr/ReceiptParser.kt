@@ -24,6 +24,8 @@ object ReceiptParser {
         val name: String,
         val quantity: Int? = null,
         val totalMinor: Long? = null,
+        /** Unit price when the line prints one apart from the line total ("2 @ 500.00 = 1000.00"). */
+        val unitPriceMinor: Long? = null,
         val warrantyMonths: Int? = null,
         val warrantyEnd: LocalDate? = null,
         val returnDays: Int? = null,
@@ -35,6 +37,8 @@ object ReceiptParser {
         val brand: String? = null,
         /** The line of the receipt this product was read from; its policy lines follow it. */
         val lineIndex: Int? = null,
+        /** The receipt line this product was read from, kept so a wrong mapping can be traced. */
+        val sourceLine: String? = null,
     )
 
     data class Suggestion(
@@ -48,6 +52,8 @@ object ReceiptParser {
         val taxMinor: Long? = null,
         /** Values the receipt itself contradicts, and how they were read to agree with it. */
         val repaired: List<String> = emptyList(),
+        /** Inconsistencies the parser refused to guess through: the user should check these fields. */
+        val warnings: List<String> = emptyList(),
         val currencyCode: String? = null,
         val returnBy: LocalDate? = null,
         val warrantyEnd: LocalDate? = null,
@@ -67,10 +73,41 @@ object ReceiptParser {
 
     private val diacritics = Regex("\\p{M}+")
     private val whitespace = Regex("\\s+")
+    /** Two or more whitespace characters: a column gap on the receipt, not a word space. */
+    private val wideGap = Regex("""\s{2,}""")
+    /** A count set off by a column gap at the start of a raw line: "2   Coffee Mug   12.00". */
+    private val leadingGappedCount = Regex("""^\s*\d{1,2}\s{2,}\S""")
     private val leaderDots = Regex("""[.·•]{2,}|[-_=]{3,}""")
     private val quantityPrefix = Regex("""^\s*(\d{1,3})\s*[xX×*]\s+""")
-    private val quantityLabel = Regex("""\bqty\s*[:.]?\s*(\d{1,3})\b""", RegexOption.IGNORE_CASE)
-    private val trailingQuantity = Regex("""(?:^|\s)(\d{1,4})\s*$""")
+    private val quantityLabel = Regex("""\b(?:qty|quantity|count)\s*[:.]?\s*(\d{1,3})\b""", RegexOption.IGNORE_CASE)
+    private val trailingQuantity = Regex("""(?:^|\s)(\d{1,2})\s*$""")
+    /** A count printed between two wide column gaps on the raw OCR line. */
+    private val gappedCount = Regex("""\s{2,}(\d{1,2})\s{2,}""")
+    /** A count in front of a product: "2  Coffee Mug" (wide gap) or "2 Coffee Mug" when priced twice. */
+    private val leadingCount = Regex("""^(\d{1,2})(\s+)(?=\p{L})""")
+    /** A duration right after a number: "1.5 years" is a warranty length, not a price. */
+    private val durationWord =
+        Regex("""^\s*(?:years?|yrs?|months?|mos?|days?|weeks?|wks?)\b""", RegexOption.IGNORE_CASE)
+    /**
+     * Where a product's own name ends: a printed duration ("1.5 years"), or a return, refund or
+     * exchange clause. A policy word with no duration in it ("Extended Warranty Plan") is a name.
+     */
+    private val policyCut = Regex(
+        """\b(?:\d+(?:[.,]\d+)?\s*(?:years?|yrs?|months?|mos?|days?|weeks?|wks?)|within\s+\d+|no\s+returns?|exchange\s+only)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** Words that only ever label a total, a payment, a policy or a column, never a product. */
+    private val labelWords = setOf(
+        "total", "totals", "subtotal", "sub", "grand", "net", "amount", "due", "balance", "paid",
+        "change", "cash", "card", "visa", "mastercard", "amex", "debit", "credit", "tender", "tendered",
+        "tax", "vat", "gst", "hst", "pst", "sum", "qty", "quantity", "price", "unit", "each", "rate",
+        "item", "items", "description", "product", "goods", "article", "discount", "saving", "savings",
+        "points", "tip", "rounding", "round", "off", "warranty", "return", "returns", "refund",
+        "exchange", "guarantee", "within", "day", "days", "week", "weeks", "year", "years", "month",
+        "months", "thank", "you", "receipt", "invoice", "date", "time", "cashier", "customer", "copy",
+        "to", "pay", "payment", "the", "of", "for", "and", "no", "number", "code", "sku", "uom", "ea", "pcs",
+        "service", "charge", "surcharge", "shipping", "fee", "delivery",
+    )
 
     /** Fixes spaced thousands OCR noise like "8, 500" -> "8,500" or "1 234.56" -> "1234.56". */
     private val commaSpacedGrouping = Regex("""(?<=\d),\s+(?=\d{3}(?!\d))""")
@@ -360,17 +397,19 @@ object ReceiptParser {
         if (rawLines.isEmpty()) return Suggestion()
 
         val lines = rawLines.map { whitespace.replace(it, " ") }
+        // Item rows read the line with its column gaps, so "Headphones   1   199.00" keeps its
+        // quantity apart from its price; the rest of the receipt reads single-spaced text.
+        val columnLines = rawLines.map { collapseKeepingColumns(it) }
         val currency = guessCurrency(text, defaultCurrency)
         val fractionDigits = MoneyUtil.fractionDigits(currency)
         val dates = resolvedDates(lines, currency)
         val purchaseDate = guessDate(dates)
         val merchant = guessMerchant(lines)
-        val policy = parsePolicies(lines, dates, purchaseDate)
-        val items = itemsWithPolicies(
-            guessItems(rawLines, lines, dates, purchaseDate, fractionDigits),
-            policy,
-            purchaseDate,
-        )
+        val attachedLines = mutableSetOf<Int>()
+        val rawItems = guessItems(rawLines, columnLines, dates, purchaseDate, fractionDigits, attachedLines)
+        // Clauses written on or under a product are that product's; only the rest describe the receipt.
+        val policy = parsePolicies(lines, dates, purchaseDate, attachedLines)
+        val items = itemsWithPolicies(rawItems, policy, purchaseDate)
 
         val rawSubtotal = guessSubtotal(lines, fractionDigits)
         val rawTax = guessTax(lines, fractionDigits)
@@ -383,6 +422,28 @@ object ReceiptParser {
         )
 
         val product = guessProduct(lines, items)
+        // Field-level validation: never force a mismatch to agree, but say plainly where the
+        // receipt's own numbers disagree so the review screen can ask for a check.
+        val itemSumAll = items.takeIf { list -> list.isNotEmpty() && list.all { it.totalMinor != null } }
+            ?.sumOf { it.totalMinor ?: 0L }
+        val warnings = buildList {
+            items.forEach { item ->
+                val qty = item.quantity
+                val unit = item.unitPriceMinor
+                val total = item.totalMinor
+                if (qty != null && qty > 1 && unit != null && total != null &&
+                    kotlin.math.abs(qty * unit - total) > qty
+                ) {
+                    add("${item.name}: $qty × the unit price does not add up to its line total — please check the quantity and price")
+                }
+            }
+            val total = reconciled.totalMinor
+            if (itemSumAll != null && total != null && total != itemSumAll &&
+                reconciled.subtotalMinor == null && reconciled.taxMinor == null
+            ) {
+                add("The item prices add up to ${formatMinor(itemSumAll, fractionDigits)} but the total reads ${formatMinor(total, fractionDigits)} — please check")
+            }
+        }
         val classification = OfflineClassifier.classifyReceipt(
             productTitle = product,
             itemNames = items.map { it.name },
@@ -399,6 +460,7 @@ object ReceiptParser {
             subtotalMinor = reconciled.subtotalMinor,
             taxMinor = reconciled.taxMinor,
             repaired = reconciled.repairs,
+            warnings = warnings,
             currencyCode = currency,
             returnBy = policy.returnBy,
             warrantyEnd = policy.warrantyEnd,
@@ -416,6 +478,13 @@ object ReceiptParser {
 
     private fun normaliseWord(raw: String): String =
         diacritics.replace(Normalizer.normalize(raw.lowercase(Locale.ROOT), Normalizer.Form.NFD), "")
+
+    /** Single spaces become one; a column gap (two or more spaces, as OCR prints between cells) stays. */
+    private fun collapseKeepingColumns(raw: String): String =
+        wideGap.split(raw.trim())
+            .map { whitespace.replace(it, " ").trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("  ")
 
     private fun wordRegexes(words: List<String>): List<Regex> =
         words.map { Regex("\\b${Regex.escape(it)}\\b", RegexOption.IGNORE_CASE) }
@@ -586,6 +655,9 @@ object ReceiptParser {
             if (Regex("""(?i)\bqty\s*[:.]?\s*$""").containsMatchIn(prefixChunk)) return@mapNotNull null
 
             val after = text.getOrNull(match.range.last + 1)
+            // "1.5 years" is a warranty length, never a price.
+            val durationTail = text.substring(match.range.last + 1, minOf(text.length, match.range.last + 12))
+            if (durationWord.containsMatchIn(durationTail)) return@mapNotNull null
             // "3 ITEMS" is a count, not a price: a number followed by a unit word is not money.
             if (summaryRank(text) == 0) {
                 val following = text.substring(match.range.last + 1, minOf(text.length, match.range.last + 10))
@@ -866,6 +938,8 @@ object ReceiptParser {
         val months: Int? = null,
         val days: Int? = null,
         val date: LocalDate? = null,
+        /** The clause as printed ("Laptop 2 years"), so a named clause reaches only its product. */
+        val text: String = "",
     )
 
     private data class PolicyResult(
@@ -882,6 +956,7 @@ object ReceiptParser {
         lines: List<String>,
         dates: List<DatedLine>,
         purchase: LocalDate?,
+        attachedLines: Set<Int>,
     ): PolicyResult {
         val lowerJoined = lines.joinToString("\n").lowercase(Locale.ROOT)
         val noReturns = OfflineDictionaries.noReturnPhrases.any { lowerJoined.contains(it) }
@@ -889,31 +964,43 @@ object ReceiptParser {
 
         val statements = mutableListOf<PolicyStatement>()
         lines.forEachIndexed { index, line ->
+            // A clause already given to the product above it is that product's, not the receipt's.
+            if (index in attachedLines) return@forEachIndexed
             if (!isPolicyLine(line)) return@forEachIndexed
             val lineDate = dates.firstOrNull { it.index == index }?.date
-            if (isReturnLine(line)) {
-                statements += PolicyStatement(
-                    index = index,
-                    kind = PolicyKind.RETURN,
-                    days = extractReturnDays(line),
-                    date = lineDate,
-                )
-            }
-            if (isExchangeLine(line)) {
-                statements += PolicyStatement(
-                    index = index,
-                    kind = PolicyKind.EXCHANGE,
-                    days = extractExchangeDays(line),
-                    date = lineDate,
-                )
-            }
-            if (isWarrantyLine(line)) {
-                statements += PolicyStatement(
-                    index = index,
-                    kind = PolicyKind.WARRANTY,
-                    months = extractWarrantyMonths(line),
-                    date = lineDate,
-                )
+            // One printed line can carry several products' clauses ("Laptop 2 years, Charger
+            // 6 months"): split it into clauses so each duration stays with its own product.
+            // A clause after a comma may drop the policy word ("Charger 6 months"); it inherits
+            // the line's kind when it carries that kind's duration.
+            val segments = line.split(';', '•', '·')
+                .flatMap { part -> part.split(',') }
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            segments.forEach { segment ->
+                val kinds = mutableSetOf<PolicyKind>()
+                if (isReturnLine(segment) ||
+                    (isReturnLine(line) && extractReturnDays(segment) != null)
+                ) kinds += PolicyKind.RETURN
+                if (isExchangeLine(segment) ||
+                    (isExchangeLine(line) && extractExchangeDays(segment) != null)
+                ) kinds += PolicyKind.EXCHANGE
+                if (isWarrantyLine(segment) ||
+                    (isWarrantyLine(line) && extractWarrantyMonths(segment) != null)
+                ) kinds += PolicyKind.WARRANTY
+                kinds.forEach { kind ->
+                    statements += PolicyStatement(
+                        index = index,
+                        kind = kind,
+                        months = if (kind == PolicyKind.WARRANTY) extractWarrantyMonths(segment) else null,
+                        days = when (kind) {
+                            PolicyKind.RETURN -> extractReturnDays(segment)
+                            PolicyKind.EXCHANGE -> extractExchangeDays(segment)
+                            PolicyKind.WARRANTY -> null
+                        },
+                        date = lineDate,
+                        text = segment,
+                    )
+                }
             }
         }
         val meaningful = statements.filter { it.date != null || it.days != null || it.months != null }
@@ -989,9 +1076,20 @@ object ReceiptParser {
         val firstLine = lines.minOrNull() ?: return items
         val lastLine = lines.maxOrNull() ?: return items
         val block = policy.statements.filter { it.index < firstLine || it.index > lastLine }
-        if (block.isEmpty()) return items
+        // A clause that names its product ("Warranty: Laptop 2 years, Charger 6 months") belongs
+        // to that product alone, wherever on the receipt it was printed.
+        var result = items.map { item ->
+            policy.statements.fold(item) { current, statement ->
+                val date = resolveDate(statement, purchaseDate)
+                if (date != null && mentionsItem(statement.text, current)) {
+                    current.withPolicy(statement.kind, date, statement)
+                } else {
+                    current
+                }
+            }
+        }
+        if (block.isEmpty()) return result
 
-        var result = items
         PolicyKind.values().forEach { kind ->
             val clauses = block
                 .filter { it.kind == kind }
@@ -1010,6 +1108,20 @@ object ReceiptParser {
             }
         }
         return result
+    }
+
+    /**
+     * True when a policy clause names this product: every significant word of the product's name
+     * appears in the clause ("Laptop 2 years" names "APPLE MacBook Laptop"), so a clause written
+     * for one product is never spread over the others.
+     */
+    private fun mentionsItem(clause: String, item: Item): Boolean {
+        if (clause.isBlank()) return false
+        val clauseWords = normaliseWord(clause).split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.toSet()
+        val nameWords = normaliseWord(item.name).split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 3 && it !in labelWords }
+        if (nameWords.isEmpty()) return false
+        return nameWords.all { it in clauseWords }
     }
 
     /** Fills in one kind of policy without overwriting what the product's own line already said. */
@@ -1234,13 +1346,13 @@ object ReceiptParser {
     private fun labelledProduct(line: String): String? {
         val value = productLabel.find(line)?.groupValues?.get(1) ?: return null
         val name = itemName(value)
-        return name.takeIf { it.length in 2..60 && it.count(Char::isLetter) >= 2 }
+        return name.takeIf { it.length in 2..60 && it.count(Char::isLetter) >= 2 && !isLabelName(it) }
     }
 
     private fun isProductHeading(line: String): Boolean {
         if (line.length > 30) return false
         if (moneyOn(line).isNotEmpty()) return false
-        return line.trim(':', '.', '-', ' ').lowercase(Locale.ROOT) in productHeadings
+        return whitespace.replace(line.trim(':', '.', '-', ' '), " ").lowercase(Locale.ROOT) in productHeadings
     }
 
     private fun nextProductValue(lines: List<String>, headingIndex: Int): String? {
@@ -1256,6 +1368,7 @@ object ReceiptParser {
             val name = itemName(line)
             if (name.length !in 2..60) continue
             if (name.count(Char::isLetter) < 2) continue
+            if (isLabelName(name)) continue
             return name
         }
         return null
@@ -1279,6 +1392,7 @@ object ReceiptParser {
         dates: List<DatedLine>,
         purchaseDate: LocalDate?,
         fractionDigits: Int,
+        attachedLines: MutableSet<Int>,
     ): List<Item> {
         val items = mutableListOf<Item>()
         var pending: String? = null
@@ -1286,6 +1400,16 @@ object ReceiptParser {
         var pendingUnderHeading = false
         var headingSeen = false
         var inSummarySection = false
+        var pendingQuantity: Int? = null
+        val pendingPolicies = mutableListOf<Pair<String, LocalDate?>>()
+
+        fun flushPendingPolicies() {
+            if (items.isEmpty() || pendingPolicies.isEmpty()) return
+            pendingPolicies.forEach { (policyLine, policyDate) ->
+                attachPolicyLine(items, policyLine, policyDate, purchaseDate)
+            }
+            pendingPolicies.clear()
+        }
 
         lines.forEachIndexed { index, line ->
             if (items.size >= MAX_ITEMS) return@forEachIndexed
@@ -1295,18 +1419,42 @@ object ReceiptParser {
                 inSummarySection = true
                 if (pending != null && pendingUnderHeading) {
                     addItem(items, pending.orEmpty(), null, null, null, pendingIndex, purchaseDate)
+                    flushPendingPolicies()
                 }
                 pending = null
+                pendingQuantity = null
+                pendingPolicies.clear()
                 pendingUnderHeading = false
                 return@forEachIndexed
             }
 
-            if (isPolicyLine(line)) {
-                // Still inside the item table: the line is this product's own policy.
-                if (!inSummarySection && items.isNotEmpty()) {
-                    attachPolicyLine(items, line, dates.firstOrNull { it.index == index }?.date, purchaseDate)
+            // A policy line is a product's own clause unless the line also prices a product.
+            if (isPolicyLine(line) && !isProductRow(line, fractionDigits)) {
+                val lineDate = dates.firstOrNull { it.index == index }?.date
+                // Inside the item table the clause is the product's; above the table or below the
+                // summary it is the receipt's, so it is left for the receipt-wide pass.
+                val insideTable = !inSummarySection && items.isNotEmpty()
+                if (insideTable && pending != null) {
+                    // Between a product's name line and its price line: the clause is that
+                    // pending product's, and the name must survive until the price arrives.
+                    pendingPolicies += line to lineDate
+                    attachedLines += index
+                } else if (insideTable) {
+                    attachPolicyLine(items, line, lineDate, purchaseDate)
+                    attachedLines += index
                 }
-                pending = null
+                if (!insideTable) pending = null
+                return@forEachIndexed
+            }
+
+            // A quantity printed on its own line ("Qty: 2" under the name above it).
+            standaloneQuantity(line)?.let { qty ->
+                when {
+                    pending != null -> pendingQuantity = qty
+                    items.isNotEmpty() && items.last().quantity == null ->
+                        items[items.lastIndex] = items.last().copy(quantity = qty)
+                    else -> pendingQuantity = qty
+                }
                 return@forEachIndexed
             }
 
@@ -1326,18 +1474,30 @@ object ReceiptParser {
                 return@forEachIndexed
             }
 
-            labelledProduct(line)?.let { name ->
+            labelledProduct(line)?.let { label ->
                 val prices = moneyOn(line, fractionDigits = fractionDigits, rawLine = rawLine)
+                val row = rowName(line, prices, fractionDigits, rawLine)
+                // A count printed after a labelled name is that product's, not part of its name.
+                val (name, suffixCount) = splitTrailingCount(label)
+                val qty = row.quantity ?: suffixCount ?: quantityOn(line) ?: pendingQuantity
+                val amounts = lineAmounts(prices, qty, line)
+                // The line names its own product, so clauses written under an earlier name that
+                // never reached a price belong to nobody and are dropped rather than reassigned.
+                pendingPolicies.clear()
                 if (addItem(
                         items = items,
                         name = name,
-                        quantity = quantityOn(line),
-                        totalMinor = prices.lastOrNull()?.minor,
+                        quantity = qty,
+                        totalMinor = amounts.second,
                         inlineLine = line,
                         lineIndex = index,
                         purchaseDate = purchaseDate,
+                        unitPriceMinor = amounts.first,
                     )
                 ) {
+                    pendingQuantity = null
+                    // A clause written on the product's own line belongs to that product alone.
+                    if (isPolicyLine(line)) attachedLines += index
                     pending = null
                     return@forEachIndexed
                 }
@@ -1353,24 +1513,37 @@ object ReceiptParser {
                 return@forEachIndexed
             }
 
-            val row = rowName(line, prices, fractionDigits)
+            val row = rowName(line, prices, fractionDigits, rawLine)
+            val fromPending = row.name.isBlank() && pending != null
             val name = row.name.ifBlank { pending.orEmpty() }
+            val itemLineIndex = if (fromPending) pendingIndex else index
+            val qty = row.quantity ?: quantityOn(line) ?: pendingQuantity
+            val amounts = lineAmounts(prices, qty, line)
             pending = null
             pendingUnderHeading = false
+            pendingQuantity = null
             if (name.isBlank()) return@forEachIndexed
-            addItem(
-                items = items,
-                name = name,
-                quantity = row.quantity ?: quantityOn(line),
-                totalMinor = prices.last().minor,
-                inlineLine = line,
-                lineIndex = index,
-                purchaseDate = purchaseDate,
-            )
+            if (addItem(
+                    items = items,
+                    name = name,
+                    quantity = qty,
+                    totalMinor = amounts.second,
+                    inlineLine = line,
+                    lineIndex = itemLineIndex,
+                    purchaseDate = purchaseDate,
+                    unitPriceMinor = amounts.first,
+                ) && fromPending
+            ) {
+                // Clauses printed between the name and its price are this product's alone.
+                flushPendingPolicies()
+            } else if (!fromPending) {
+                pendingPolicies.clear()
+            }
         }
 
         if (pending != null && pendingUnderHeading) {
             addItem(items, pending.orEmpty(), null, null, null, pendingIndex, purchaseDate)
+            flushPendingPolicies()
         }
         return items
     }
@@ -1391,13 +1564,14 @@ object ReceiptParser {
         val xDays = extractExchangeDays(line)
         val xDate = lineDate?.takeIf { isExchangeLine(line) }
             ?: xDays?.let { days -> purchaseDate?.plusDays(days.toLong()) }
+        // A clause already attached to the product is never overwritten by a later generic one.
         items[items.lastIndex] = last.copy(
-            warrantyMonths = wMonths ?: last.warrantyMonths,
-            warrantyEnd = wDate ?: last.warrantyEnd,
-            returnDays = rDays ?: last.returnDays,
-            returnBy = rDate ?: last.returnBy,
-            exchangeDays = xDays ?: last.exchangeDays,
-            exchangeBy = xDate ?: last.exchangeBy,
+            warrantyMonths = last.warrantyMonths ?: wMonths,
+            warrantyEnd = last.warrantyEnd ?: wDate,
+            returnDays = last.returnDays ?: rDays,
+            returnBy = last.returnBy ?: rDate,
+            exchangeDays = last.exchangeDays ?: xDays,
+            exchangeBy = last.exchangeBy ?: xDate,
         )
     }
 
@@ -1409,9 +1583,11 @@ object ReceiptParser {
         inlineLine: String?,
         lineIndex: Int,
         purchaseDate: LocalDate?,
+        unitPriceMinor: Long? = null,
     ): Boolean {
         val clean = cleanInlinePolicyTail(name).trim()
         if (clean.length !in 2..60) return false
+        if (isLabelName(clean)) return false
         if (clean.count(Char::isLetter) < 2) return false
 
         val wMonths = inlineLine?.let { extractWarrantyMonths(it) }
@@ -1429,6 +1605,7 @@ object ReceiptParser {
             name = clean,
             quantity = quantity,
             totalMinor = totalMinor,
+            unitPriceMinor = unitPriceMinor,
             warrantyMonths = wMonths,
             warrantyEnd = wEnd,
             returnDays = rDays,
@@ -1439,6 +1616,7 @@ object ReceiptParser {
             subcategory = classification.subcategory,
             brand = classification.matchedBrand,
             lineIndex = lineIndex,
+            sourceLine = inlineLine?.trim()?.takeIf { it.isNotEmpty() },
         )
         return true
     }
@@ -1449,14 +1627,78 @@ object ReceiptParser {
             "",
         )
 
-    private fun rowName(line: String, prices: List<MoneyToken>, fractionDigits: Int): Row {
-        val firstStart = prices.firstOrNull()?.range?.first ?: line.length
-        val safeEnd = firstStart.coerceIn(0, line.length)
-        val head = stripRowLabels(trimGlyphs(line.substring(0, safeEnd)))
-        val quantityMatch = trailingQuantity.find(head)
-        val quantity = quantityMatch?.groupValues?.get(1)?.toIntOrNull()
-        val namePart = if (quantityMatch != null) head.removeRange(quantityMatch.range) else head
-        return Row(itemName(namePart, fractionDigits), quantity)
+    private fun rowName(line: String, prices: List<MoneyToken>, fractionDigits: Int, rawLine: String? = null): Row {
+        // Prices are located in the normalised text, so the name is cut from that same text.
+        val text = normalizeNumericSeparators(line)
+        val firstStart = prices.firstOrNull()?.range?.first ?: text.length
+        val safeEnd = firstStart.coerceIn(0, text.length)
+        var head = productPart(trimGlyphs(text.substring(0, safeEnd)))
+        var quantity: Int? = null
+        // A quantity marker is read before any label is stripped, so "Qty 1" is a count, not a name.
+        quantityPrefix.find(head)?.let { match ->
+            quantity = match.groupValues[1].toIntOrNull()
+            head = head.removeRange(match.range)
+        }
+        quantityLabel.find(head)?.let { match ->
+            quantity = quantity ?: match.groupValues[1].toIntOrNull()
+            head = head.removeRange(match.range)
+        }
+        head = stripRowLabels(head.trim())
+        if (quantity == null) {
+            // "2   Coffee Mug   12.00": a count set off by a column gap, or "2 Coffee Mug" whose
+            // price multiplies out to the two prices on the line.
+            leadingCount.find(head)?.let { match ->
+                val count = match.groupValues[1].toIntOrNull()
+                val columnBreak = rawLine != null && leadingGappedCount.containsMatchIn(rawLine)
+                if (count != null && count in 1..20 && (columnBreak || multipliesOut(count, prices))) {
+                    quantity = count
+                    head = head.removeRange(match.range)
+                }
+            }
+        }
+        if (quantity == null) {
+            // "Headphones   1   199.00": a bare count is a quantity only when the receipt printed it
+            // in its own column gap, so "iPad 2" keeps its model number.
+            trailingQuantity.find(head)?.let { match ->
+                val count = match.groupValues[1].toIntOrNull()
+                // "Apple iPad 2   499.00": the word before the count already carries a digit, so
+                // the bare number is part of the model name, not a quantity column — even though
+                // the price column gap makes it look gapped.
+                val previousWord = head.removeRange(match.range).trim()
+                    .substringAfterLast(' ', "").trim()
+                val modelLike = previousWord.any(Char::isDigit) && previousWord.any(Char::isLetter)
+                val gapped = rawLine != null && gappedCount.findAll(rawLine).any { it.groupValues[1].toIntOrNull() == count }
+                if (count != null && count in 1..20 && gapped && !modelLike) {
+                    quantity = count
+                    head = head.removeRange(match.range)
+                }
+            }
+        }
+        if (quantity == null) {
+            // An explicit count after the name: "Mug ×2", "Mug x 2", "Mug 2 pcs".
+            val (withoutCount, suffixCount) = splitTrailingCount(head)
+            if (suffixCount != null) {
+                quantity = suffixCount
+                head = withoutCount
+            }
+        }
+        return Row(itemName(head, fractionDigits), quantity)
+    }
+
+    /**
+     * Splits an explicit count printed after a name ("Mug ×2", "Mug x 2", "Mug 2 pcs", "Mug 2 @").
+     * The spaced forms cannot be a model suffix, so "iPad 2" and "Phone X2" keep their names.
+     */
+    private fun splitTrailingCount(text: String): Pair<String, Int?> {
+        val match = Regex("""(\d{1,3})\s*@\s*$""").find(text)
+            ?: Regex("""\s×\s*(\d{1,3})\s*$""").find(text)
+            ?: Regex("""\s[xX]\s+(\d{1,3})\s*$""").find(text)
+            ?: Regex("""(\d{1,3})\s*(?:pcs|pieces|units|items)\s*$""", RegexOption.IGNORE_CASE)
+                .find(text)
+            ?: return text to null
+        val count = match.groupValues[1].toIntOrNull()
+        if (count == null || count !in 1..999) return text to null
+        return text.removeRange(match.range) to count
     }
 
     private fun trimGlyphs(text: String): String {
@@ -1468,9 +1710,49 @@ object ReceiptParser {
             .trim()
     }
 
+    /**
+     * Splits a priced line into (unit price, line total). Two printed prices are unit then total
+     * ("2 @ 500.00 1000.00"); a single price beside an explicit per-unit marker ("2 @ 500.00",
+     * "500.00 each") is a unit price, so the line total is quantity × unit instead of the unit
+     * price being stored as if it were the whole line.
+     */
+    private fun lineAmounts(prices: List<MoneyToken>, quantity: Int?, line: String): Pair<Long?, Long?> {
+        if (prices.isEmpty()) return null to null
+        if (prices.size >= 2) return prices.first().minor to prices.last().minor
+        val price = prices.single().minor
+        val explicitUnit = Regex("""(?i)(@|per\s+(?:unit|item|piece|each)|\beach\b|/\s*ea\b)""")
+            .containsMatchIn(line)
+        return if (explicitUnit && quantity != null && quantity > 1) {
+            price to price * quantity
+        } else if (explicitUnit) {
+            // A per-unit price beside a count of one is still the line total.
+            price to price
+        } else {
+            // One plain price is the line total; the unit price is derived when it is saved.
+            null to price
+        }
+    }
+
+    /** A quantity printed alone on its line ("Qty: 2", "2 pcs") with no product words around it. */
+    private fun standaloneQuantity(line: String): Int? {
+        Regex("""^\s*(\d{1,3})\s*(?:pcs|pieces|units|items)\s*$""", RegexOption.IGNORE_CASE)
+            .find(line)?.let { match ->
+                return match.groupValues[1].toIntOrNull()?.takeIf { it in 1..999 }
+            }
+        val match = quantityLabel.find(line) ?: return null
+        val rest = line.removeRange(match.range)
+        val words = normaliseWord(rest).split(Regex("[^a-z0-9]+"))
+            .filter { it.isNotEmpty() && !it.all(Char::isDigit) }
+        if (words.any { it !in labelWords }) return null
+        return match.groupValues[1].toIntOrNull()?.takeIf { it in 1..999 }
+    }
+
     private fun quantityOn(line: String): Int? {
         quantityLabel.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
-        return quantityPrefix.find(line)?.groupValues?.get(1)?.toIntOrNull()
+        quantityPrefix.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        // "Mug ×2", "Mug x 2": a count written after the name, before the price.
+        Regex("""\s×\s*(\d{1,3})\b""").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        return Regex("""\s[xX]\s+(\d{1,3})\b""").find(line)?.groupValues?.get(1)?.toIntOrNull()
     }
 
     private fun stripRowLabels(text: String): String {
@@ -1487,12 +1769,40 @@ object ReceiptParser {
         if (line.length !in 2..60) return false
         if (line.count(Char::isLetter) < 2) return false
         if (isProductHeading(line) || looksLikeTableHeader(line)) return false
+        if (isLabelName(itemName(line, fractionDigits))) return false
         if (moneyOn(line, fractionDigits = fractionDigits).isNotEmpty()) return false
         return true
     }
 
+    /** The part of a line before any duration or return/exchange/warranty clause: "Sofa 1.5 years" is "Sofa". */
+    private fun productPart(text: String): String {
+        if (!(isPolicyLine(text) || isReturnLine(text) || isWarrantyLine(text) || isExchangeLine(text))) return text
+        // The first clause that follows the name; a name that itself starts with a policy word is kept.
+        val cut = policyCut.findAll(text).firstOrNull { it.range.first > 0 } ?: return text
+        return text.substring(0, cut.range.first)
+    }
+
+    /** True for a name made only of label words ("Total", "Qty", "Warranty"): never a product. */
+    private fun isLabelName(name: String): Boolean {
+        val words = normaliseWord(name).split(Regex("[^a-z]+")).filter { it.isNotEmpty() }
+        return words.isEmpty() || words.all { it in labelWords }
+    }
+
+    /** A line that prices a product, even when the same line also carries its warranty or return. */
+    private fun isProductRow(line: String, fractionDigits: Int): Boolean {
+        if (moneyOn(line, fractionDigits = fractionDigits).isEmpty()) return false
+        val name = itemName(line, fractionDigits)
+        return name.count(Char::isLetter) >= 2 && !isLabelName(name)
+    }
+
+    /** True when [count] units at the first price make the last one, to within rounding. */
+    private fun multipliesOut(count: Int, prices: List<MoneyToken>): Boolean {
+        if (prices.size < 2) return false
+        return kotlin.math.abs(count * prices.first().minor - prices.last().minor) <= count
+    }
+
     private fun itemName(line: String, fractionDigits: Int = 2): String {
-        var text = quantityPrefix.replace(line, "")
+        var text = normalizeNumericSeparators(productPart(quantityPrefix.replace(line, "")))
         moneyOn(text, fractionDigits = fractionDigits).sortedByDescending { it.range.first }.forEach { token ->
             text = text.removeRange(token.range)
         }

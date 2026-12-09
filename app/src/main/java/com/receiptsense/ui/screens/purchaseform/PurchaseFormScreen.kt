@@ -224,6 +224,26 @@ fun PurchaseFormScreen(
                 }
             }
 
+            // Values the receipt contradicts: shown, not silently forced to agree.
+            if (state.warnings.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.extended.warningContainer,
+                    contentColor = MaterialTheme.extended.onWarningContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(Dimens.gutterLg),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
+                    ) {
+                        Text("Please check these values", style = MaterialTheme.typography.labelLarge)
+                        state.warnings.forEach { warning ->
+                            Text("· $warning", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+
             // Protection & Quick Duration Chips
             ElevatedCard(contentPadding = PaddingValues(Dimens.gutterLg)) {
                 Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd)) {
@@ -315,6 +335,22 @@ fun PurchaseFormScreen(
                                     value = item.name,
                                     onValueChange = { viewModel.updateItem(item.key, it, item.amountText) },
                                     modifier = Modifier.weight(1f),
+                                )
+                                FormField(
+                                    label = "Qty",
+                                    value = if (item.quantity % 1.0 == 0.0) {
+                                        item.quantity.toInt().toString()
+                                    } else {
+                                        item.quantity.toString()
+                                    },
+                                    onValueChange = { raw ->
+                                        viewModel.updateItemQuantity(
+                                            item.key,
+                                            raw.replace(',', '.').toDoubleOrNull() ?: 1.0,
+                                        )
+                                    },
+                                    keyboardType = KeyboardType.Decimal,
+                                    modifier = Modifier.width(64.dp),
                                 )
                                 FormField(
                                     label = "Price",

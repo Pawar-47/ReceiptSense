@@ -579,4 +579,195 @@ class ReceiptParserTest {
         // An eight-digit reference is a reference, not a date.
         assertNull(ReceiptParser.parse("SHOP\nRef: 20261226\nTOTAL 10.00", "USD").date)
     }
+
+    // --- per-product records, quantities, labels and policies -------------------------
+
+    @Test
+    fun `a total line is never an item`() {
+        val text = "SHOP\nMonitor 200.00\nSUBTOTAL 200.00\nTax 16.00\nTOTAL 216.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf("Monitor"), parsed.items.map { it.name })
+        assertEquals(21600L, parsed.totalMinor)
+    }
+
+    @Test
+    fun `three products keep three independent records with their own warranties`() {
+        val text = """
+            HOME STORE
+            11/18/2026
+            Refrigerator 1200.00 6 months warranty
+            Microwave 200.00 2 years warranty
+            Sofa 900.00 1.5 years warranty
+            TOTAL 2300.00
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf("Refrigerator", "Microwave", "Sofa"), parsed.items.map { it.name })
+        assertEquals(listOf(6, 24, 18), parsed.items.map { it.warrantyMonths })
+        assertEquals(listOf(120000L, 20000L, 90000L), parsed.items.map { it.totalMinor })
+    }
+
+    @Test
+    fun `a product's own return window is not given to the next product`() {
+        val text = """
+            FASHION HUB
+            12/01/2026
+            Jacket 90.00
+            Return within 14 days
+            Boots 120.00
+            Return within 30 days
+            TOTAL 210.00
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(14, parsed.items[0].returnDays)
+        assertEquals(30, parsed.items[1].returnDays)
+    }
+
+    @Test
+    fun `an item without its own warranty does not take the next product's`() {
+        val text = """
+            APPLE STORE
+            12/04/2026
+            Charger 19.00
+            Laptop 1299.00 2 years warranty
+            TOTAL 1318.00
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf("Charger", "Laptop"), parsed.items.map { it.name })
+        assertNull(parsed.items[0].warrantyMonths)
+        assertEquals(24, parsed.items[1].warrantyMonths)
+    }
+
+    @Test
+    fun `a column quantity is read and not merged into the price`() {
+        val text = "SHOP\nHeadphones   1   199.00\nMilk   2   3.50\nTOTAL 202.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf("Headphones", "Milk"), parsed.items.map { it.name })
+        assertEquals(listOf(1, 2), parsed.items.map { it.quantity })
+        assertEquals(19900L, parsed.items[0].totalMinor)
+        assertEquals(350L, parsed.items[1].totalMinor)
+    }
+
+    @Test
+    fun `a model number is not a quantity`() {
+        val text = "SHOP\nApple iPad 2   499.00\nTOTAL 499.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf("Apple iPad 2"), parsed.items.map { it.name })
+        assertNull(parsed.items.single().quantity)
+    }
+
+    @Test
+    fun `a quantity written before the name is read`() {
+        val text = "SHOP\n3   Coffee Mug   12.00\nTOTAL 36.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals("Coffee Mug", parsed.items.single().name)
+        assertEquals(3, parsed.items.single().quantity)
+    }
+
+    @Test
+    fun `a warranty word inside a product name is kept`() {
+        val text = "SHOP\nExtended Warranty Plan 49.00\nTOTAL 49.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf("Extended Warranty Plan"), parsed.items.map { it.name })
+    }
+
+    @Test
+    fun `a single line item and its duration leave the price intact`() {
+        val text = "SHOP\nSofa 900.00 1.5 years warranty\nTOTAL 900.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(90000L, parsed.items.single().totalMinor)
+        assertEquals(18, parsed.items.single().warrantyMonths)
+    }
+
+    @Test
+    fun `named warranty clauses in the footer reach only their own product`() {
+        val text = """
+            SHOP
+            1/2/2026
+            Laptop 1000.00
+            Charger 50.00
+            TOTAL 1050.00
+            Warranty: Charger 6 months, Laptop 2 years
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf("Laptop", "Charger"), parsed.items.map { it.name })
+        assertEquals(24, parsed.items[0].warrantyMonths)
+        assertEquals(6, parsed.items[1].warrantyMonths)
+    }
+
+    @Test
+    fun `a quantity on its own line belongs to the product above it`() {
+        val text = """
+            SHOP
+            Keyboard 250.00
+            Qty: 2
+            Mouse 49.00
+            TOTAL 299.00
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(2, parsed.items[0].quantity)
+        assertNull(parsed.items[1].quantity)
+    }
+
+    @Test
+    fun `a quantity between the name line and its price line is kept`() {
+        val text = "SHOP\nKeyboard\nQty: 2\n250.00\nTOTAL 250.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals("Keyboard", parsed.items.single().name)
+        assertEquals(2, parsed.items.single().quantity)
+    }
+
+    @Test
+    fun `unit price and line total are read apart`() {
+        val text = "SHOP\nMug 2 @ 6.00 12.00\nTOTAL 12.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(2, parsed.items.single().quantity)
+        assertEquals(600L, parsed.items.single().unitPriceMinor)
+        assertEquals(1200L, parsed.items.single().totalMinor)
+    }
+
+    @Test
+    fun `a single price marked per unit becomes quantity times unit`() {
+        val text = "SHOP\nMug 2 @ 6.00\nTOTAL 12.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(2, parsed.items.single().quantity)
+        assertEquals(600L, parsed.items.single().unitPriceMinor)
+        assertEquals(1200L, parsed.items.single().totalMinor)
+    }
+
+    @Test
+    fun `a quantity written after the name is read`() {
+        val text = "SHOP\nCoffee Mug x 2 12.00\nTOTAL 12.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals("Coffee Mug", parsed.items.single().name)
+        assertEquals(2, parsed.items.single().quantity)
+    }
+
+    @Test
+    fun `financial labels on their own lines are never products`() {
+        val text = """
+            SHOP
+            Monitor 200.00
+            TOTAL
+            216.00
+            Cash 216.00
+            Change 0.00
+        """.trimIndent()
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals(listOf("Monitor"), parsed.items.map { it.name })
+    }
+
+    @Test
+    fun `a policy between the name line and its price line belongs to that product`() {
+        val text = "SHOP\n12/26/2026\nLaptop\n2 years warranty\n1299.00\nTOTAL 1299.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertEquals("Laptop", parsed.items.single().name)
+        assertEquals(24, parsed.items.single().warrantyMonths)
+    }
+
+    @Test
+    fun `a quantity times unit mismatch is flagged not forced`() {
+        val text = "SHOP\nMug 2 @ 6.00 13.00\nTOTAL 13.00"
+        val parsed = ReceiptParser.parse(text, "USD")
+        assertTrue(parsed.warnings.any { it.contains("does not add up") })
+    }
 }

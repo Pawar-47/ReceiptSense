@@ -24,6 +24,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Clock
 import java.time.LocalDate
 import javax.inject.Inject
+import kotlin.math.abs
+import kotlin.math.roundToLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,6 +57,8 @@ class PurchaseFormViewModel @Inject constructor(
         val name: String = "",
         val quantity: Double = 1.0,
         val amountText: String = "",
+        /** The unit price the receipt printed, when it printed one apart from the line total. */
+        val unitPriceMinor: Long? = null,
         val returnDate: LocalDate? = null,
         val exchangeDate: LocalDate? = null,
         val warrantyEndDate: LocalDate? = null,
@@ -83,6 +87,8 @@ class PurchaseFormViewModel @Inject constructor(
         val exchangeDate: LocalDate? = null,
         val warrantyEndDate: LocalDate? = null,
         val items: List<ItemRow> = emptyList(),
+        /** Fields the receipt's own numbers contradict, for the user to check before saving. */
+        val warnings: List<String> = emptyList(),
         val ocrText: String = "",
         val categories: List<CategoryEntity> = emptyList(),
         val duplicateOfId: Long? = null,
@@ -184,6 +190,7 @@ class PurchaseFormViewModel @Inject constructor(
                             name = item.name,
                             quantity = item.quantity,
                             amountText = Money.formatInput(item.totalMinor, draft.currencyCode),
+                            unitPriceMinor = item.unitPriceMinor.takeIf { it > 0 },
                             returnDate = itemReturn,
                             exchangeDate = itemExchange,
                             warrantyEndDate = itemWarranty,
@@ -229,9 +236,12 @@ class PurchaseFormViewModel @Inject constructor(
                         amountText = item.totalMinor
                             ?.let { minor -> Money.formatInput(minor, scannedCurrency) }
                             .orEmpty(),
-                        returnDate = item.returnBy ?: scanReturnDate,
-                        exchangeDate = item.exchangeBy ?: scanExchangeDate,
-                        warrantyEndDate = item.warrantyEnd ?: scanWarrantyDate,
+                        unitPriceMinor = item.unitPriceMinor,
+                        // Only the product's own dates ride on its row; a receipt-wide policy
+                        // stays at purchase level instead of being copied onto every product.
+                        returnDate = item.returnBy,
+                        exchangeDate = item.exchangeBy,
+                        warrantyEndDate = item.warrantyEnd,
                         categoryName = item.categoryName ?: info.category.takeIf { it != "Other" },
                         suggestedWarrantyMonths = item.warrantyMonths ?: info.suggestedWarrantyMonths,
                     )
@@ -264,6 +274,7 @@ class PurchaseFormViewModel @Inject constructor(
                     exchangeDate = scanExchangeDate,
                     warrantyEndDate = scanWarrantyDate,
                     items = mappedItems,
+                    warnings = scan.warnings,
                     ocrText = scan.ocrText,
                 )
             }
@@ -356,15 +367,9 @@ class PurchaseFormViewModel @Inject constructor(
 
     fun addItem() {
         nextItemKey += 1
-        update {
-            it.copy(
-                items = it.items + ItemRow(
-                    key = nextItemKey,
-                    returnDate = it.returnDate,
-                    warrantyEndDate = it.warrantyEndDate,
-                ),
-            )
-        }
+        // A product added by hand starts with no dates of its own, rather than copying the
+        // receipt-wide ones and sharing them with the products already on the receipt.
+        update { it.copy(items = it.items + ItemRow(key = nextItemKey)) }
     }
 
     fun updateItem(key: Int, name: String, amountText: String) = update { current ->
@@ -385,6 +390,15 @@ class PurchaseFormViewModel @Inject constructor(
                 } else {
                     it
                 }
+            },
+        )
+    }
+
+    fun updateItemQuantity(key: Int, quantity: Double) = update { current ->
+        val safe = quantity.takeIf { it.isFinite() && it > 0.0 }?.coerceAtMost(9999.0) ?: 1.0
+        current.copy(
+            items = current.items.map {
+                if (it.key == key) it.copy(quantity = safe) else it
             },
         )
     }
@@ -487,10 +501,15 @@ class PurchaseFormViewModel @Inject constructor(
                 val filteredItems = current.items.filter { it.name.isNotBlank() }
                 val itemDrafts = filteredItems.map { item ->
                     val parsedMinor = Money.parseToMinor(item.amountText, current.currency) ?: 0L
-                    val unitMinor = if (item.quantity > 0.0 && item.quantity != 1.0) {
-                        (parsedMinor / item.quantity).toLong()
-                    } else {
-                        parsedMinor
+                    val printedUnit = item.unitPriceMinor
+                    val unitMinor = when {
+                        // The printed unit price wins when it multiplies out; a value derived
+                        // from the line total is rounded, never truncated into a wrong price.
+                        printedUnit != null && printedUnit > 0 && item.quantity > 0 &&
+                            abs(item.quantity * printedUnit - parsedMinor) <= item.quantity -> printedUnit
+                        item.quantity > 0 && item.quantity != 1.0 ->
+                            (parsedMinor / item.quantity).roundToLong()
+                        else -> parsedMinor
                     }
                     PurchaseRepository.ItemDraft(
                         id = item.id,
@@ -556,11 +575,35 @@ class PurchaseFormViewModel @Inject constructor(
                             deadlineRepository.create(id, DeadlineType.WARRANTY, end, current.purchaseDate)
                         }
                     } else {
+                        // Receipt-wide policies are stored once, at purchase level. Each product
+                        // carries only a policy of its own, so one shared window is never copied
+                        // onto every product as if each had stated it separately.
+                        current.returnDate?.let { due ->
+                            deadlineRepository.create(id, DeadlineType.RETURN, due, current.purchaseDate)
+                        }
+                        current.exchangeDate?.let { due ->
+                            deadlineRepository.create(id, DeadlineType.EXCHANGE, due, current.purchaseDate)
+                        }
+                        current.warrantyEndDate?.let { end ->
+                            protectionRepository.addWarranty(
+                                purchaseId = id,
+                                type = WarrantyType.MANUFACTURER,
+                                provider = current.merchant,
+                                startDate = current.purchaseDate,
+                                endDate = end,
+                                partsCovered = true,
+                                labourCovered = true,
+                                terms = "",
+                                serialNumber = current.serialNumber,
+                                notes = "",
+                            )
+                            deadlineRepository.create(id, DeadlineType.WARRANTY, end, current.purchaseDate)
+                        }
                         savedItems.forEachIndexed { index, savedItem ->
                             val row = filteredItems.getOrNull(index)
-                            val itemReturn = row?.returnDate ?: current.returnDate
-                            val itemExchange = row?.exchangeDate ?: current.exchangeDate
-                            val itemWarranty = row?.warrantyEndDate ?: current.warrantyEndDate
+                            val itemReturn = row?.returnDate?.takeIf { it != current.returnDate }
+                            val itemExchange = row?.exchangeDate?.takeIf { it != current.exchangeDate }
+                            val itemWarranty = row?.warrantyEndDate?.takeIf { it != current.warrantyEndDate }
 
                             itemReturn?.let { due ->
                                 deadlineRepository.create(

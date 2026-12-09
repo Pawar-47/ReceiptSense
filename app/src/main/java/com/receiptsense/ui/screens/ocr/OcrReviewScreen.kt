@@ -231,6 +231,26 @@ fun OcrReviewScreen(
                 }
             }
 
+            // A value the receipt contradicts is flagged, never guessed into agreement.
+            if (draft.warnings.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.extended.warningContainer,
+                    contentColor = MaterialTheme.extended.onWarningContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(Dimens.gutterLg),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.gutterXs),
+                    ) {
+                        Text("Please check these values", style = MaterialTheme.typography.labelLarge)
+                        draft.warnings.forEach { warning ->
+                            Text("· $warning", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+
             // Detected Policies
             val returnDate = readableDate(draft.returnText)
             val exchangeDate = readableDate(draft.exchangeText)

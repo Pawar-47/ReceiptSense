@@ -27,6 +27,7 @@ catalog and dictionaries. Versions are pinned in `gradle/libs.versions.toml`.
 | OCR reading of up to three pages, rows rebuilt in reading order | Complete |
 | Currency and amount recognition (glyphs, codes, decimal commas, grouped digits), checked against the receipt's own numbers | Complete |
 | Context-aware receipt parsing with a category, warranty, return and exchange window per product | Complete |
+| Quantity, unit price and line total mapped per product, with the receipt's own maths validated and disagreements flagged for a check | Complete |
 | Date recognition across printed formats (numeric, textual, compact), validated before use | Complete |
 | Offline product/brand/synonym catalog (4,300 entries): classification and autocomplete | Complete |
 | OCR review with editable suggestions and duplicate detection | Complete |

@@ -27,6 +27,7 @@ handoff this app superseded: the handoff's own files are not part of this reposi
 | OCR reading of up to three pages, rows rebuilt in reading order | Complete |
 | Context-aware receipt parsing (product, merchant, address, totals, references) | Complete |
 | Return windows, warranties and exchange windows read from the receipt | Complete |
+| Quantity, unit price and line total mapped per product, with the receipt's own maths validated | Complete |
 | Offline product/brand/synonym catalog (4,300 entries) with classification and autocomplete | Complete |
 | OCR review with editable suggestions and duplicate detection | Complete |
 | Backup and restore (versioned ZIP with `backup.json` + original files) | Complete |
@@ -90,7 +91,29 @@ com.receiptsense
   are counted from the purchase date, and a printed "Return by" or "Warranty expires" date
   wins over a stated duration.
 - **Quantities are their own field.** "1 x Espresso Coffee Machine" is quantity 1 of the
-  product "Espresso Coffee Machine"; no quantity prefix ever becomes part of a name.
+  product "Espresso Coffee Machine"; no quantity prefix ever becomes part of a name. A count
+  printed on its own line ("Qty: 2") or after the name ("Mug ×2", "Mug 2 pcs") belongs to the
+  product it sits with, and a bare number in a column gap is a count only when the printed line
+  set it apart — so "iPad 2" keeps its model number.
+- **A line's prices are placed, not just read.** Two prices on a line are the unit price and the
+  line total ("2 @ 6.00 12.00"); a single price marked per unit ("2 @ 6.00", "500.00 each") is
+  multiplied by the count to make the line total, and a single unmarked price is the line total.
+  The unit price is stored beside the line total, and `quantity × unit price` is checked against
+  the line total before either is trusted.
+- **A clause belongs to the product it sits with.** A warranty, return or exchange written on or
+  just under a product's line is that product's, and a clause printed between a product's name
+  line and its price line still belongs to that product. Only the clauses left over are the
+  receipt's, and one clause stated once covers every product while one clause per product is
+  matched product by product. A clause that names its product ("Warranty: Laptop 2 years, Charger
+  6 months") reaches only that product, and a clause already given to a product is never
+  overwritten by a later generic one.
+- **Words that only ever label a total are never products.** "TOTAL", "SUBTOTAL", "GST",
+  "DISCOUNT", "PAYMENT", "CASH", "QTY" and the row labels are filtered as whole words, so a
+  line of labels — even one standing on its own above its amount — never becomes a product, and
+  "Extended Warranty Plan" is still a product.
+- **A disagreement is flagged, never forced.** When the item prices, a quantity times its unit
+  price, or the total do not agree, the reading is left as printed and the field is marked for a
+  check in the review and on the form, instead of being adjusted to look consistent.
 - **A receipt adds up.** Subtotal plus tax must equal the total, and only when a 0 read as an 8
   or the other way round makes them add up is the reading used — and it is shown in the review.
   Two readings that both add up are ambiguous, so the receipt is left as read.

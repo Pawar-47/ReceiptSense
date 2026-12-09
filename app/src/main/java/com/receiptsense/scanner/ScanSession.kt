@@ -35,6 +35,7 @@ class ScanSession @Inject constructor() {
         val suggestedSubcategory: String? = null,
         val items: List<ReceiptParser.Item> = emptyList(),
         val repaired: List<String> = emptyList(),
+        val warnings: List<String> = emptyList(),
         val duplicateOfTitle: String? = null,
     )
 
@@ -65,6 +66,7 @@ class ScanSession @Inject constructor() {
             suggestedSubcategory = parsed.subcategory,
             items = parsed.items,
             repaired = parsed.repaired,
+            warnings = parsed.warnings,
         )
     }
 
