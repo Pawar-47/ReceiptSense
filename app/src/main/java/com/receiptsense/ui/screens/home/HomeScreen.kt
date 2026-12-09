@@ -320,7 +320,7 @@ private fun VaultHeroPass(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (state.warrantyCount > 0 || state.returnCount > 0) {
+                    if (state.warrantyCount > 0) {
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = Color.White.copy(alpha = 0.18f),
@@ -337,11 +337,32 @@ private fun VaultHeroPass(
                                         .background(Color(0xFF7CF7B0)),
                                 )
                                 Text(
-                                    text = buildString {
-                                        if (state.warrantyCount > 0) append("${state.warrantyCount} active")
-                                        if (state.warrantyCount > 0 && state.returnCount > 0) append(" · ")
-                                        if (state.returnCount > 0) append("${state.returnCount} returns")
-                                    },
+                                    text = "${state.warrantyCount} active",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    if (state.attentionCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.18f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFFC53D)),
+                                )
+                                Text(
+                                    text = "${state.attentionCount} ending soon",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White,
                                     maxLines = 1,
@@ -840,7 +861,7 @@ private fun DeadlineMeterRow(
                 )
                 Spacer(Modifier.width(Dimens.gutterSm))
                 StatusPill(
-                    text = if (days < 0) "Passed" else Dates.countdownShort(date),
+                    text = if (days < 0) "Passed" else Dates.countdownUnits(date),
                     tone = tone,
                 )
             }

@@ -457,6 +457,17 @@ fun OemSearchBar(
     }
 }
 
+/** The text colour of a countdown, by its urgency tone: matching its bar, never colour alone. */
+@Composable
+fun countdownColor(tone: PillTone): Color = when (tone) {
+    PillTone.Success -> MaterialTheme.extended.success
+    PillTone.Warning -> MaterialTheme.extended.warning
+    PillTone.Attention -> MaterialTheme.extended.attention
+    PillTone.Urgent, PillTone.Expired -> MaterialTheme.colorScheme.error
+    PillTone.Accent -> MaterialTheme.colorScheme.primary
+    PillTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
 /** Visual countdown progress bar for return windows and warranties. */
 @Composable
 fun ProtectionProgressBar(

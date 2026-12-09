@@ -153,7 +153,7 @@ fun WarrantyDetailsScreen(
                             text = when {
                                 end == null -> "No end date"
                                 end.isBefore(state.today) -> "Expired"
-                                else -> Dates.countdown(end, state.today)
+                                else -> Dates.countdownUnits(end, state.today)
                             },
                             tone = tone,
                             icon = AppIcons.schedule,

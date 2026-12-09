@@ -400,7 +400,7 @@ fun PurchaseDetailsScreen(
                                             ) {
                                                 if (returnRow != null) {
                                                     StatusPill(
-                                                        text = "Return ${Dates.countdownShort(returnRow.deadline.dueDate)}",
+                                                        text = "Return ${Dates.countdownUnits(returnRow.deadline.dueDate)}",
                                                         tone = deadlineTone(returnRow.days),
                                                     )
                                                 }
@@ -578,7 +578,7 @@ fun PurchaseDetailsScreen(
                                             }
                                             Spacer(Modifier.width(Dimens.gutterSm))
                                             StatusPill(
-                                                text = Dates.countdownShort(row.deadline.dueDate),
+                                                text = Dates.countdownUnits(row.deadline.dueDate),
                                                 tone = tone,
                                             )
                                         }

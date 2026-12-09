@@ -49,6 +49,10 @@ class PurchasesViewModel @Inject constructor(
         val total: Int = 0,
         val archivedCount: Int = 0,
         val categories: List<CategoryEntity> = emptyList(),
+        /** Purchases per category, so the folder chips carry their counts. */
+        val categoryCounts: Map<Long, Int> = emptyMap(),
+        /** The vault's protected value in the default currency, for the summary strip. */
+        val protectedMinor: Long = 0,
         val currency: String = "USD",
         val today: LocalDate = LocalDate.now(),
     )
@@ -67,6 +71,7 @@ class PurchasesViewModel @Inject constructor(
         val today = LocalDate.now(clock)
         val activeTotal = summaries.count { !it.purchase.isArchived }
         val archivedCount = summaries.count { it.purchase.isArchived }
+        val active = summaries.filter { !it.purchase.isArchived }
         UiState(
             loading = false,
             filters = activeFilters,
@@ -74,6 +79,14 @@ class PurchasesViewModel @Inject constructor(
             total = activeTotal,
             archivedCount = archivedCount,
             categories = categories,
+            categoryCounts = active
+                .groupBy { it.purchase.categoryId }
+                .filterKeys { it != null }
+                .mapKeys { (key, _) -> requireNotNull(key) }
+                .mapValues { it.value.size },
+            protectedMinor = active
+                .filter { it.purchase.currencyCode == currency }
+                .sumOf { it.purchase.totalAmountMinor },
             currency = currency,
             today = today,
         )

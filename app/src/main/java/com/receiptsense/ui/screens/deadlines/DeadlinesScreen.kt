@@ -435,7 +435,7 @@ private fun DeadlineRow(
             }
 
             StatusPill(
-                text = if (isHandled) "Handled" else Dates.countdownShort(item.deadline.dueDate),
+                text = if (isHandled) "Handled" else Dates.countdownUnits(item.deadline.dueDate),
                 tone = tone,
             )
 

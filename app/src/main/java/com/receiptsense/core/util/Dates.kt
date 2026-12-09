@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Dates are stored as local dates (epoch days) and rendered in the device zone, so a
@@ -56,6 +57,33 @@ object Dates {
             days == 1L -> "1 day"
             days == 0L -> "Today"
             else -> "${-days}d over"
+        }
+    }
+
+    /**
+     * A countdown the way a person says it: "28 days", "17 months", "2 years". Days below
+     * about two months stay in days; anything further reads in months, and past roughly a
+     * year and a half in years — so a long warranty never prints "547 days".
+     */
+    fun countdownUnits(target: LocalDate, today: LocalDate = LocalDate.now()): String {
+        val days = daysBetween(today, target)
+        return when {
+            days < 0 -> if (days == -1L) "1 day over" else "${-days} days over"
+            days == 0L -> "Today"
+            days == 1L -> "1 day"
+            days <= 60 -> "$days days"
+            days <= 550 -> {
+                val months = (days / 30.44).roundToInt().coerceAtLeast(1)
+                when (months) {
+                    1 -> "1 month"
+                    12 -> "1 year"
+                    else -> "$months months"
+                }
+            }
+            else -> {
+                val years = (days / 365.25).roundToInt().coerceAtLeast(1)
+                if (years == 1) "1 year" else "$years years"
+            }
         }
     }
 

@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
@@ -48,6 +47,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.receiptsense.R
 import com.receiptsense.core.util.Dates
+import com.receiptsense.core.util.Money
 import com.receiptsense.data.db.entity.CategoryEntity
 import com.receiptsense.data.db.model.PurchaseSummary
 import com.receiptsense.ui.components.AmountText
@@ -55,6 +55,7 @@ import com.receiptsense.ui.components.Avatar
 import com.receiptsense.ui.components.ElevatedCard
 import com.receiptsense.ui.components.EmptyState
 import com.receiptsense.ui.components.InsetGroup
+import com.receiptsense.ui.components.OemIconBadge
 import com.receiptsense.ui.components.OemSearchBar
 import com.receiptsense.ui.components.OneUiCollapsingHeader
 import com.receiptsense.ui.components.PillTone
@@ -62,12 +63,14 @@ import com.receiptsense.ui.components.PrimaryButton
 import com.receiptsense.ui.components.ProtectionProgressBar
 import com.receiptsense.ui.components.RoundIconButton
 import com.receiptsense.ui.components.StatusPill
+import com.receiptsense.ui.components.countdownColor
 import com.receiptsense.ui.components.deadlineTone
 import com.receiptsense.ui.components.initialsOf
 import com.receiptsense.ui.components.oneUiCollapseProgress
 import com.receiptsense.ui.icons.AppIcons
 import com.receiptsense.ui.theme.Dimens
 import com.receiptsense.ui.theme.DollarAmountStyle
+import androidx.compose.ui.graphics.vector.ImageVector
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -92,6 +95,17 @@ fun PurchasesScreen(
     }
     val hasSheetFilter = state.filters.categoryId != null ||
         state.filters.sort != PurchasesViewModel.Sort.Newest
+
+    // The countdown-first vault: grouped by urgency, with its own summary, whenever no
+    // query or sort is reshaping the list.
+    val groupedView = state.filters.query.isBlank() &&
+        state.filters.sort == PurchasesViewModel.Sort.Newest &&
+        state.filters.status == PurchasesViewModel.StatusFilter.Active &&
+        state.rows.isNotEmpty()
+
+    val groups = remember(state.rows, state.today) {
+        buildVaultGroups(state.rows, state.today)
+    }
 
     val countLabel = buildString {
         append(
@@ -147,8 +161,12 @@ fun PurchasesScreen(
             selectedStatus = state.filters.status,
             archivedCount = state.archivedCount,
             activeCategory = activeCategory,
+            categories = state.categories,
+            categoryCounts = state.categoryCounts,
+            total = state.total,
             sort = state.filters.sort,
             onSelectStatus = viewModel::setStatusFilter,
+            onSelectCategory = viewModel::setCategory,
             onClearCategory = { viewModel.setCategory(null) },
             onOpenFilterSheet = { filterSheetOpen = true },
         )
@@ -188,12 +206,38 @@ fun PurchasesScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(Dimens.gutterMd),
             ) {
-                items(state.rows, key = { it.purchase.id }) { row ->
-                    PurchaseCard(
-                        row = row,
-                        today = state.today,
-                        onClick = { onOpenPurchase(row.purchase.id) },
-                    )
+                if (groupedView) {
+                    item(key = "vault-summary") {
+                        VaultSummaryCard(
+                            state = state,
+                            endingSoon = groups.firstOrNull { it.label == "Ending soon" }?.rows?.size ?: 0,
+                        )
+                    }
+                    groups.forEach { group ->
+                        item(key = "header-${group.label}") {
+                            GroupHeader(
+                                label = group.label,
+                                count = group.rows.size,
+                                tone = group.tone,
+                                icon = group.icon,
+                            )
+                        }
+                        items(group.rows, key = { it.purchase.id }) { row ->
+                            PurchaseCard(
+                                row = row,
+                                today = state.today,
+                                onClick = { onOpenPurchase(row.purchase.id) },
+                            )
+                        }
+                    }
+                } else {
+                    items(state.rows, key = { it.purchase.id }) { row ->
+                        PurchaseCard(
+                            row = row,
+                            today = state.today,
+                            onClick = { onOpenPurchase(row.purchase.id) },
+                        )
+                    }
                 }
             }
         }
@@ -214,13 +258,125 @@ fun PurchasesScreen(
     }
 }
 
+/** One urgency group of the vault list: its header tone and the receipts in it. */
+private data class VaultGroup(
+    val label: String,
+    val tone: PillTone,
+    val icon: ImageVector,
+    val rows: List<PurchaseSummary>,
+)
+
+/** The soonest day this receipt's return window or warranty closes, whatever it is. */
+private fun soonestDaysLeft(row: PurchaseSummary, today: LocalDate): Long? =
+    listOfNotNull(
+        row.nextReturnDue?.let { ChronoUnit.DAYS.between(today, it) },
+        row.warrantyEnd?.let { ChronoUnit.DAYS.between(today, it) },
+    ).minOrNull()
+
+/** The vault read by time: what ends within a month, what is covered, what has no dates. */
+private fun buildVaultGroups(rows: List<PurchaseSummary>, today: LocalDate): List<VaultGroup> {
+    val ending = rows.filter { (soonestDaysLeft(it, today) ?: Long.MAX_VALUE) <= 30L }
+        .sortedBy { soonestDaysLeft(it, today) ?: Long.MAX_VALUE }
+    val covered = rows.filter { row ->
+        val days = soonestDaysLeft(row, today)
+        days != null && days > 30L
+    }.sortedBy { soonestDaysLeft(it, today) ?: Long.MAX_VALUE }
+    val plain = rows.filter { soonestDaysLeft(it, today) == null }
+        .sortedByDescending { it.purchase.purchaseDate }
+    return buildList {
+        if (ending.isNotEmpty()) {
+            add(VaultGroup("Ending soon", PillTone.Warning, AppIcons.warning, ending))
+        }
+        if (covered.isNotEmpty()) {
+            add(VaultGroup("Under warranty", PillTone.Success, AppIcons.verified, covered))
+        }
+        if (plain.isNotEmpty()) {
+            add(VaultGroup("No coverage yet", PillTone.Neutral, AppIcons.purchases, plain))
+        }
+    }
+}
+
+@Composable
+private fun GroupHeader(
+    label: String,
+    count: Int,
+    tone: PillTone,
+    icon: ImageVector,
+) {
+    Row(
+        modifier = Modifier.padding(start = 4.dp, top = Dimens.gutterXs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OemIconBadge(
+            icon = icon,
+            containerColor = countdownColor(tone),
+            contentColor = MaterialTheme.colorScheme.surface,
+            size = 22.dp,
+            isCircle = true,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun VaultSummaryCard(
+    state: PurchasesViewModel.UiState,
+    endingSoon: Int,
+) {
+    ElevatedCard(onClick = null) {
+        Column(verticalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
+            Text(
+                text = "Protected value",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = Money.format(state.protectedMinor, state.currency),
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm)) {
+                StatusPill(
+                    text = if (state.total == 1) "1 item" else "${state.total} items",
+                    tone = PillTone.Neutral,
+                    icon = AppIcons.purchases,
+                )
+                if (endingSoon > 0) {
+                    StatusPill(
+                        text = "$endingSoon ending soon",
+                        tone = PillTone.Warning,
+                        icon = AppIcons.warning,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun UnifiedFilterBar(
     selectedStatus: PurchasesViewModel.StatusFilter,
     archivedCount: Int,
     activeCategory: CategoryEntity?,
+    categories: List<CategoryEntity>,
+    categoryCounts: Map<Long, Int>,
+    total: Int,
     sort: PurchasesViewModel.Sort,
     onSelectStatus: (PurchasesViewModel.StatusFilter) -> Unit,
+    onSelectCategory: (Long?) -> Unit,
     onClearCategory: () -> Unit,
     onOpenFilterSheet: () -> Unit,
 ) {
@@ -251,15 +407,24 @@ private fun UnifiedFilterBar(
             )
         }
 
-        if (activeCategory != null) {
+        // Folder chips with their counts, so the vault is browsed the way it is filed.
+        Spacer(Modifier.width(2.dp))
+        FilterChip(
+            selected = activeCategory == null,
+            onClick = onClearCategory,
+            label = { Text("All $total", maxLines = 1) },
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.testTag("purchases_category_all"),
+        )
+        categories.forEach { category ->
+            val count = categoryCounts[category.id] ?: 0
+            if (count == 0 && activeCategory?.id != category.id) return@forEach
             FilterChip(
-                selected = true,
-                onClick = onClearCategory,
-                label = { Text(activeCategory.name, maxLines = 1) },
-                trailingIcon = {
-                    Icon(AppIcons.close, contentDescription = "Clear category", modifier = Modifier.size(16.dp))
-                },
+                selected = activeCategory?.id == category.id,
+                onClick = { onSelectCategory(if (activeCategory?.id == category.id) null else category.id) },
+                label = { Text("${category.name} $count", maxLines = 1) },
                 shape = RoundedCornerShape(50),
+                modifier = Modifier.testTag("purchases_category_${category.id}"),
             )
         }
 
@@ -412,6 +577,11 @@ private fun VaultFilterSheet(
     }
 }
 
+/**
+ * A vault card reads like the warranty list does: the countdown the person cares about
+ * stands at the right in its urgency colour, the price sits beneath it, and the thin
+ * progress bar under the card shows how much of that window is left.
+ */
 @Composable
 private fun PurchaseCard(
     row: PurchaseSummary,
@@ -421,9 +591,57 @@ private fun PurchaseCard(
     val purchase = row.purchase
     val returnDue = row.nextReturnDue
     val returnDays = returnDue?.let { ChronoUnit.DAYS.between(today, it) }
-    val showReturnPill = returnDue != null && returnDays != null && returnDays >= 0
-    val hasWarrantyInfo = row.warrantyEnd != null
-    val hasFooterPills = purchase.isArchived || row.openClaims > 0 || hasWarrantyInfo || showReturnPill
+    val warrantyEnd = row.warrantyEnd
+    val warrantyDays = warrantyEnd?.let { ChronoUnit.DAYS.between(today, it) }
+
+    // The countdown shown first: the window that closes soonest, or the cover that ended.
+    val primaryLabel: String
+    val primaryTone: PillTone
+    when {
+        returnDue != null && returnDays != null && returnDays >= 0 -> {
+            primaryLabel = Dates.countdownUnits(returnDue, today)
+            primaryTone = deadlineTone(returnDays)
+        }
+        warrantyEnd != null && warrantyDays != null && warrantyDays >= 0 -> {
+            primaryLabel = Dates.countdownUnits(warrantyEnd, today)
+            primaryTone = deadlineTone(warrantyDays)
+        }
+        returnDue != null && returnDays != null -> {
+            primaryLabel = Dates.countdownUnits(returnDue, today)
+            primaryTone = PillTone.Expired
+        }
+        warrantyEnd != null -> {
+            primaryLabel = "Warranty ended"
+            primaryTone = PillTone.Expired
+        }
+        else -> {
+            primaryLabel = ""
+            primaryTone = PillTone.Neutral
+        }
+    }
+
+    // The bar always tells the same story the countdown does: how much of that window is left.
+    val barProgress: Float?
+    val barTone: PillTone
+    when {
+        returnDue != null && returnDays != null && returnDays >= 0 -> {
+            barProgress = (returnDays.toFloat() / 30f).coerceIn(0.06f, 1f)
+            barTone = deadlineTone(returnDays)
+        }
+        warrantyEnd != null && warrantyDays != null && warrantyDays >= 0 -> {
+            val total = maxOf(1L, ChronoUnit.DAYS.between(purchase.purchaseDate, warrantyEnd))
+            barProgress = (warrantyDays.toFloat() / total).coerceIn(0.06f, 1f)
+            barTone = deadlineTone(warrantyDays)
+        }
+        warrantyEnd != null && warrantyDays != null && warrantyDays < 0 -> {
+            barProgress = 0.04f
+            barTone = PillTone.Expired
+        }
+        else -> {
+            barProgress = null
+            barTone = PillTone.Neutral
+        }
+    }
 
     ElevatedCard(onClick = onClick) {
         Row(
@@ -471,63 +689,50 @@ private fun PurchaseCard(
                     }
                 }
             }
-            Spacer(Modifier.width(Dimens.gutterSm))
-            AmountText(
-                amountMinor = purchase.totalAmountMinor,
-                currencyCode = purchase.currencyCode,
-                style = DollarAmountStyle,
-            )
+            Spacer(Modifier.width(Dimens.gutterMd))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (primaryLabel.isNotBlank()) {
+                    Text(
+                        text = primaryLabel,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        ),
+                        color = countdownColor(primaryTone),
+                    )
+                }
+                AmountText(
+                    amountMinor = purchase.totalAmountMinor,
+                    currencyCode = purchase.currencyCode,
+                    style = DollarAmountStyle,
+                )
+            }
         }
 
-        if (returnDue != null && returnDays != null && returnDays in 0..30) {
+        if (barProgress != null) {
             Spacer(Modifier.height(Dimens.gutterMd))
-            ProtectionProgressBar(
-                progress = (returnDays.toFloat() / 30f).coerceIn(0.06f, 1f),
-                tone = deadlineTone(returnDays),
-            )
+            ProtectionProgressBar(progress = barProgress, tone = barTone)
         }
 
-        if (hasFooterPills) {
+        if (purchase.isArchived || row.openClaims > 0) {
             Spacer(Modifier.height(Dimens.gutterMd))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.gutterSm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                when {
-                    purchase.isArchived -> StatusPill(
+                if (purchase.isArchived) {
+                    StatusPill(
                         text = "Archived",
                         tone = PillTone.Neutral,
                         icon = AppIcons.archive,
                     )
-                    row.openClaims > 0 -> StatusPill(
+                }
+                if (row.openClaims > 0) {
+                    StatusPill(
                         text = if (row.openClaims == 1) "1 open claim" else "${row.openClaims} open claims",
                         tone = PillTone.Warning,
                         icon = AppIcons.claims,
                     )
-                    row.warrantyEnd != null && row.warrantyEnd.isBefore(today) -> StatusPill(
-                        text = "Warranty ended",
-                        tone = PillTone.Neutral,
-                        icon = AppIcons.verified,
-                    )
-                    row.warrantyEnd != null -> StatusPill(
-                        text = "Warranty to ${Dates.formatShort(row.warrantyEnd)}",
-                        tone = PillTone.Success,
-                        icon = AppIcons.verified,
-                    )
-                    else -> Spacer(Modifier.width(1.dp))
-                }
-
-                if (showReturnPill && returnDue != null && returnDays != null) {
-                    if (returnDays <= 7) {
-                        StatusPill(text = "Return ${Dates.countdown(returnDue)}", tone = PillTone.Warning)
-                    } else {
-                        Text(
-                            text = "Return ${Dates.countdown(returnDue)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                 }
             }
         }

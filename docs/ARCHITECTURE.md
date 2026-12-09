@@ -222,6 +222,12 @@ com.receiptsense
 - **A quotation is not a receipt.** A proforma invoice, purchase order, quotation, estimate,
   delivery note, packing slip or order confirmation is still scanned and editable, but the
   review says plainly that it is not a completed purchase.
+- **The vault reads like a countdown.** A warranty card leads with the time left — "28 days",
+  "17 months", "2 years" — in its urgency colour, the price sits beneath it, and one thin
+  progress bar per card shows how much of that window is left. The default vault list is
+  grouped by time ("Ending soon", "Under warranty", "No coverage yet"), carries its protected
+  value, and its folder chips each show how many receipts they hold; a query or a sort returns
+  the flat list.
 
 ## Building
 
