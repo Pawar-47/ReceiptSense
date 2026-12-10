@@ -70,7 +70,6 @@ object ReceiptParser {
         val subcategory: String? = null,
     )
 
-    private const val MAX_ITEMS = 30
     private const val MERCHANT_SEARCH_LINES = 14
 
     // --- text normalization ------------------------------------------------------
@@ -1547,7 +1546,6 @@ object ReceiptParser {
         }
 
         lines.forEachIndexed { index, line ->
-            if (items.size >= MAX_ITEMS) return@forEachIndexed
             val rawLine = rawLines[index]
 
             if (summaryRank(line) > 0) {
