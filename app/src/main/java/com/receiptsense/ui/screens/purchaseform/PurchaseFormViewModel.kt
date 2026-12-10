@@ -697,8 +697,8 @@ class PurchaseFormViewModel @Inject constructor(
                                     partsCovered = true,
                                     labourCovered = true,
                                     terms = "",
-                                    serialNumber = current.serialNumber,
-                                    notes = "",
+                                    serialNumber = row?.serialNumber?.ifBlank { current.serialNumber } ?: current.serialNumber,
+                                    notes = row?.notes.orEmpty(),
                                     purchaseItemId = savedItem.id,
                                 )
                                 deadlineRepository.create(
