@@ -47,7 +47,12 @@ class ScanSession @Inject constructor() {
         _draft.value = Draft(
             files = files,
             ocrText = ocrText,
-            title = parsed.product.orEmpty(),
+            // A multi-product receipt is a purchase container, not a title for its first item.
+            title = when {
+                parsed.items.size == 1 -> parsed.items.single().name
+                parsed.items.size > 1 -> parsed.merchant?.let { "Purchase at $it" } ?: "Receipt with ${parsed.items.size} items"
+                else -> parsed.product.orEmpty()
+            },
             merchant = parsed.merchant.orEmpty(),
             dateText = parsed.date?.toString().orEmpty(),
             totalText = parsed.totalMinor?.let { minor ->

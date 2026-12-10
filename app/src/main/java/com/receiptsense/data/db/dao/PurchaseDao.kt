@@ -143,6 +143,17 @@ interface PurchaseDao {
     @Query("DELETE FROM purchase_items WHERE purchaseId = :purchaseId AND id NOT IN (:keepIds)")
     suspend fun deleteItemsNotIn(purchaseId: Long, keepIds: List<Long>)
 
+    // Item protections are not FK-cascaded, so explicitly clean them up when a product is removed.
+    @Query("DELETE FROM deadlines WHERE purchaseItemId IN (:itemIds)")
+    suspend fun deleteDeadlinesForItems(itemIds: List<Long>)
+
+    @Query("DELETE FROM warranties WHERE purchaseItemId IN (:itemIds)")
+    suspend fun deleteWarrantiesForItems(itemIds: List<Long>)
+
+    // Keep claim history, but detach it from a product that no longer exists.
+    @Query("UPDATE claims SET purchaseItemId = NULL WHERE purchaseItemId IN (:itemIds)")
+    suspend fun detachClaimsFromItems(itemIds: List<Long>)
+
     @Query("SELECT * FROM purchase_items WHERE purchaseId = :purchaseId ORDER BY position")
     fun observeItems(purchaseId: Long): Flow<List<PurchaseItemEntity>>
 

@@ -899,6 +899,61 @@ class ReceiptParserTest {
         assertEquals(LocalDate.of(2027, 1, 2), parsed.returnBy)
         assertEquals(LocalDate.of(2027, 12, 26), parsed.warrantyEnd)
     }
+
+    @Test
+    fun `three distinct receipt products retain their own prices and protection windows`() {
+        val parsed = ReceiptParser.parse(
+            """
+                ELECTRONICS AND HOME
+                Date: 10/12/2026
+                Smart Watch 250.00
+                Warranty 2 years
+                Return within 14 days
+                Leather Wallet 80.00
+                Warranty 6 months
+                Running Shoes 120.00
+                Exchange within 30 days
+                Subtotal 450.00
+                Tax 0.00
+                TOTAL 450.00
+                Cash 500.00
+                Change 50.00
+            """.trimIndent(),
+            "USD",
+        )
+
+        assertEquals(
+            listOf("Smart Watch", "Leather Wallet", "Running Shoes"),
+            parsed.items.map { it.name },
+        )
+        assertEquals(listOf(25000L, 8000L, 12000L), parsed.items.map { it.totalMinor })
+        assertEquals(listOf(24, 6, null), parsed.items.map { it.warrantyMonths })
+        assertEquals(14, parsed.items[0].returnDays)
+        assertNull(parsed.items[1].returnDays)
+        assertEquals(30, parsed.items[2].exchangeDays)
+        assertEquals(45000L, parsed.totalMinor)
+    }
+
+    @Test
+    fun `a product name containing total is not mistaken for the receipt total`() {
+        val parsed = ReceiptParser.parse(
+            "SHOP\\nTotal Wireless Headphones 20.00\\nTOTAL 20.00",
+            "USD",
+        )
+        assertEquals(listOf("Total Wireless Headphones"), parsed.items.map { it.name })
+        assertEquals(2000L, parsed.totalMinor)
+    }
+
+    @Test
+    fun `item extraction does not silently stop after thirty products`() {
+        val rows = (1..35).joinToString("\n") { index ->
+            "Device Model $index ${index}.00"
+        }
+        val parsed = ReceiptParser.parse("SHOP\n$rows\nTOTAL 630.00", "USD")
+        assertEquals(35, parsed.items.size)
+        assertEquals("Device Model 35", parsed.items.last().name)
+    }
+
 }
 
 

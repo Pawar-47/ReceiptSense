@@ -369,14 +369,43 @@ fun OcrReviewScreen(
                                         size = 32.dp,
                                     )
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            text = if ((item.quantity ?: 1) > 1) {
-                                                "${item.quantity} × ${item.name}"
-                                            } else {
-                                                item.name
-                                            },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                        FormField(
+                                            label = "Item name",
+                                            value = item.name,
+                                            onValueChange = { viewModel.updateItemName(index, it) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        FormField(
+                                            label = "Quantity",
+                                            value = item.quantity?.toString().orEmpty(),
+                                            onValueChange = { viewModel.updateItemQuantity(index, it) },
+                                            keyboardType = KeyboardType.Number,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        FormField(
+                                            label = "Line total",
+                                            value = item.totalMinor?.let { Money.formatInput(it, draft.currencyCode) }.orEmpty(),
+                                            onValueChange = { viewModel.updateItemTotal(index, it) },
+                                            keyboardType = KeyboardType.Decimal,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        FormField(
+                                            label = "Warranty end (YYYY-MM-DD)",
+                                            value = item.warrantyEnd?.toString().orEmpty(),
+                                            onValueChange = { viewModel.updateItemWarrantyEnd(index, it) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        FormField(
+                                            label = "Return by (YYYY-MM-DD)",
+                                            value = item.returnBy?.toString().orEmpty(),
+                                            onValueChange = { viewModel.updateItemReturnBy(index, it) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        FormField(
+                                            label = "Exchange by (YYYY-MM-DD)",
+                                            value = item.exchangeBy?.toString().orEmpty(),
+                                            onValueChange = { viewModel.updateItemExchangeBy(index, it) },
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                         Row(
                                             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -423,26 +452,12 @@ fun OcrReviewScreen(
                                         }
                                     }
                                 }
-                                if (item.totalMinor != null) {
-                                    Spacer(Modifier.width(Dimens.gutterSm))
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = Money.format(item.totalMinor, draft.currencyCode),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        // A unit price printed apart from the line total is shown,
-                                        // so "2 × 6.00 = 12.00" can be checked at a glance.
-                                        item.unitPriceMinor?.takeIf { unit ->
-                                            unit > 0 && unit != item.totalMinor
-                                        }?.let { unit ->
-                                            Text(
-                                                text = "${Money.format(unit, draft.currencyCode)} each",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
+                                item.unitPriceMinor?.takeIf { it > 0 }?.let { unit ->
+                                    Text(
+                                        text = "${Money.format(unit, draft.currencyCode)} each",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }

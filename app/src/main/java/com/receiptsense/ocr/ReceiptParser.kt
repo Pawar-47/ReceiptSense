@@ -70,7 +70,6 @@ object ReceiptParser {
         val subcategory: String? = null,
     )
 
-    private const val MAX_ITEMS = 30
     private const val MERCHANT_SEARCH_LINES = 14
 
     // --- text normalization ------------------------------------------------------
@@ -822,6 +821,10 @@ object ReceiptParser {
 
     private fun summaryRank(line: String): Int {
         val lower = line.lowercase(Locale.ROOT)
+        // "Total Wireless Headphones 20.00" is a product row, not a receipt total.
+        // Keep this check lexical and non-recursive: moneyOn() itself consults summaryRank().
+        if (Regex("""^\s*(?:grand\s+)?total\s+(?!amount\b|due\b|price\b|items?\b|quantity\b|tax\b|discount\b|payment\b|savings?\b|charges?\b)[a-z][a-z0-9-]*(?:\s+[a-z][a-z0-9-]*)+\s+""")
+                .containsMatchIn(lower)) return 0
         if (subtotalWords.any { lower.contains(it) }) return 1
         if (grandTotalWords.any { lower.contains(it) }) return 3
         if (containsAnyWord(lower, totalWordsExact)) return 2
@@ -1547,7 +1550,6 @@ object ReceiptParser {
         }
 
         lines.forEachIndexed { index, line ->
-            if (items.size >= MAX_ITEMS) return@forEachIndexed
             val rawLine = rawLines[index]
 
             if (summaryRank(line) > 0) {

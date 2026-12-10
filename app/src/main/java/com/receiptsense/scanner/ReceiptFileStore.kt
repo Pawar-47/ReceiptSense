@@ -78,14 +78,21 @@ class ReceiptFileStore @Inject constructor(
             createdAt = Instant.now(clock),
         )
 
-    fun fileFor(relativePath: String): File = File(context.filesDir, relativePath)
-
-    /** Removes a stored file once its record has gone, so nothing is left orphaned. */
-    suspend fun delete(relativePath: String) = withContext(Dispatchers.IO) {
-        if (relativePath.isNotBlank()) {
-            runCatching { fileFor(relativePath).delete() }
-            Unit
+    /** Resolve only files owned by the receipt store; reject traversal and absolute paths. */
+    fun fileFor(relativePath: String): File {
+        require(relativePath.isNotBlank()) { "Receipt path is empty." }
+        val root = File(context.filesDir, DIRECTORY).canonicalFile
+        val candidate = File(context.filesDir, relativePath).canonicalFile
+        require(candidate.path.startsWith(root.path + File.separator)) {
+            "Receipt path is outside private receipt storage."
         }
+        return candidate
+    }
+
+    /** Removes a stored file once its record has gone, without allowing path traversal. */
+    suspend fun delete(relativePath: String) = withContext(Dispatchers.IO) {
+        if (relativePath.isNotBlank()) runCatching { fileFor(relativePath).delete() }
+        Unit
     }
 
     private fun guessMime(uri: Uri): String {

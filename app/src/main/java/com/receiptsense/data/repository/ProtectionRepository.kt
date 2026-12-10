@@ -3,6 +3,7 @@ package com.receiptsense.data.repository
 import androidx.room.withTransaction
 import com.receiptsense.data.db.ReceiptSenseDatabase
 import com.receiptsense.data.db.dao.ProtectionDao
+import com.receiptsense.data.db.dao.PurchaseDao
 import com.receiptsense.data.db.entity.ActivityEventEntity
 import com.receiptsense.data.db.entity.ClaimEntity
 import com.receiptsense.data.db.entity.ClaimWithPurchase
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.Flow
 class ProtectionRepository @Inject constructor(
     private val database: ReceiptSenseDatabase,
     private val protectionDao: ProtectionDao,
+    private val purchaseDao: PurchaseDao,
     private val clock: Clock,
 ) {
 
@@ -62,6 +64,7 @@ class ProtectionRepository @Inject constructor(
         notes: String,
         purchaseItemId: Long? = null,
     ): Long = database.withTransaction {
+        requireOwnedItem(purchaseId, purchaseItemId)
         val now = Instant.now(clock)
         val id = protectionDao.insertWarranty(
             WarrantyEntity(
@@ -127,6 +130,7 @@ class ProtectionRepository @Inject constructor(
         notes: String = "",
         purchaseItemId: Long? = null,
     ): Long = database.withTransaction {
+        requireOwnedItem(purchaseId, purchaseItemId)
         val now = Instant.now(clock)
         val id = protectionDao.insertClaim(
             ClaimEntity(
@@ -180,7 +184,10 @@ class ProtectionRepository @Inject constructor(
         protectionDao.updateClaim(claim.copy(updatedAt = Instant.now(clock)))
     }
 
-    suspend fun deleteClaim(claim: ClaimEntity) = protectionDao.deleteClaim(claim)
+    suspend fun deleteClaim(claim: ClaimEntity) = database.withTransaction {
+        protectionDao.deleteClaim(claim)
+        protectionDao.detachActivityFromClaim(claim.id)
+    }
 
     // Repairs
 
@@ -203,6 +210,11 @@ class ProtectionRepository @Inject constructor(
         status: RepairStatus,
         notes: String,
     ): Long = database.withTransaction {
+        require(purchaseDao.getById(purchaseId) != null) { "Purchase does not exist." }
+        if (claimId != null) {
+            val claim = protectionDao.getClaimById(claimId)
+            require(claim?.purchaseId == purchaseId) { "Claim does not belong to this purchase." }
+        }
         val now = Instant.now(clock)
         val id = protectionDao.insertRepair(
             RepairRecordEntity(
@@ -234,6 +246,15 @@ class ProtectionRepository @Inject constructor(
     suspend fun deleteRepair(repair: RepairRecordEntity) = protectionDao.deleteRepair(repair)
 
     // Timeline
+
+    private suspend fun requireOwnedItem(purchaseId: Long, purchaseItemId: Long?) {
+        require(purchaseDao.getById(purchaseId) != null) { "Purchase does not exist." }
+        if (purchaseItemId != null) {
+            require(purchaseDao.getItemsFor(purchaseId).any { it.id == purchaseItemId }) {
+                "Product does not belong to this purchase."
+            }
+        }
+    }
 
     fun observeActivity(purchaseId: Long): Flow<List<ActivityEventEntity>> =
         protectionDao.observeActivity(purchaseId)

@@ -131,6 +131,9 @@ interface ProtectionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAllActivity(events: List<ActivityEventEntity>)
 
+    @Query("UPDATE activity_events SET claimId = NULL WHERE claimId = :claimId")
+    suspend fun detachActivityFromClaim(claimId: Long)
+
     @Query("DELETE FROM activity_events WHERE id = :id")
     suspend fun deleteActivity(id: Long)
 }
