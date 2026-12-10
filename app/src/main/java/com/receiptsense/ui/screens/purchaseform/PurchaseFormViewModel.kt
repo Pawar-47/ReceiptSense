@@ -545,6 +545,21 @@ class PurchaseFormViewModel @Inject constructor(
                 }
 
                 val filteredItems = current.items.filter { it.name.isNotBlank() }
+                // A missing or malformed line price must not silently become a real zero-value
+                // purchase item. Enter 0 explicitly for a genuinely free item.
+                val unpricedItem = filteredItems.firstOrNull {
+                    Money.parseToMinor(it.amountText, current.currency) == null
+                }
+                if (unpricedItem != null) {
+                    update {
+                        it.copy(
+                            saving = false,
+                            error = "Enter a valid line total for \"${unpricedItem.name}\". " +
+                                "Enter 0.00 only if this item was free.",
+                        )
+                    }
+                    return@launch
+                }
                 val itemDrafts = filteredItems.map { item ->
                     val parsedMinor = Money.parseToMinor(item.amountText, current.currency) ?: 0L
                     val printedUnit = item.unitPriceMinor
@@ -790,36 +805,38 @@ class PurchaseFormViewModel @Inject constructor(
                     it.type == DeadlineType.EXCHANGE &&
                     it.status == DeadlineStatus.ACTIVE
             }
-            if (row.exchangeDate != null && row.exchangeDate != current.exchangeDate) {
-                if (itemExchangeDeadline == null) {
-                    deadlineRepository.create(
-                        purchaseId = purchaseId,
-                        type = DeadlineType.EXCHANGE,
-                        dueDate = row.exchangeDate,
-                        startDate = current.purchaseDate,
-                        purchaseItemId = targetItemId,
-                    )
-                } else if (itemExchangeDeadline.dueDate != row.exchangeDate) {
-                    deadlineRepository.update(itemExchangeDeadline.copy(dueDate = row.exchangeDate))
-                }
+            val targetExchange = row.exchangeDate?.takeIf { it != current.exchangeDate }
+            if (targetExchange == null) {
+                itemExchangeDeadline?.let { deadlineRepository.delete(it) }
+            } else if (itemExchangeDeadline == null) {
+                deadlineRepository.create(
+                    purchaseId = purchaseId,
+                    type = DeadlineType.EXCHANGE,
+                    dueDate = targetExchange,
+                    startDate = current.purchaseDate,
+                    purchaseItemId = targetItemId,
+                )
+            } else if (itemExchangeDeadline.dueDate != targetExchange) {
+                deadlineRepository.update(itemExchangeDeadline.copy(dueDate = targetExchange))
             }
             val itemReturnDeadline = existingDeadlines.firstOrNull {
                 it.purchaseItemId == targetItemId &&
                     it.type == DeadlineType.RETURN &&
                     it.status == DeadlineStatus.ACTIVE
             }
-            if (row.returnDate != null && row.returnDate != current.returnDate) {
-                if (itemReturnDeadline == null) {
-                    deadlineRepository.create(
-                        purchaseId = purchaseId,
-                        type = DeadlineType.RETURN,
-                        dueDate = row.returnDate,
-                        startDate = current.purchaseDate,
-                        purchaseItemId = targetItemId,
-                    )
-                } else if (itemReturnDeadline.dueDate != row.returnDate) {
-                    deadlineRepository.update(itemReturnDeadline.copy(dueDate = row.returnDate))
-                }
+            val targetReturn = row.returnDate?.takeIf { it != current.returnDate }
+            if (targetReturn == null) {
+                itemReturnDeadline?.let { deadlineRepository.delete(it) }
+            } else if (itemReturnDeadline == null) {
+                deadlineRepository.create(
+                    purchaseId = purchaseId,
+                    type = DeadlineType.RETURN,
+                    dueDate = targetReturn,
+                    startDate = current.purchaseDate,
+                    purchaseItemId = targetItemId,
+                )
+            } else if (itemReturnDeadline.dueDate != targetReturn) {
+                deadlineRepository.update(itemReturnDeadline.copy(dueDate = targetReturn))
             }
 
             val itemWarranty = existingWarranties.firstOrNull { it.purchaseItemId == targetItemId }
@@ -828,34 +845,44 @@ class PurchaseFormViewModel @Inject constructor(
                     it.type == DeadlineType.WARRANTY &&
                     it.status == DeadlineStatus.ACTIVE
             }
-            if (row.warrantyEndDate != null && row.warrantyEndDate != current.warrantyEndDate) {
+            val targetWarrantyEnd = row.warrantyEndDate?.takeIf { it != current.warrantyEndDate }
+            if (targetWarrantyEnd == null) {
+                itemWarranty?.let { protectionRepository.deleteWarranty(it) }
+                itemWarrantyDeadline?.let { deadlineRepository.delete(it) }
+            } else {
                 if (itemWarranty == null) {
                     protectionRepository.addWarranty(
                         purchaseId = purchaseId,
                         type = WarrantyType.MANUFACTURER,
                         provider = current.merchant,
                         startDate = current.purchaseDate,
-                        endDate = row.warrantyEndDate,
+                        endDate = targetWarrantyEnd,
                         partsCovered = true,
                         labourCovered = true,
                         terms = "",
-                        serialNumber = current.serialNumber,
-                        notes = "",
+                        serialNumber = row.serialNumber.ifBlank { current.serialNumber },
+                        notes = row.notes,
                         purchaseItemId = targetItemId,
                     )
-                } else if (itemWarranty.endDate != row.warrantyEndDate) {
-                    protectionRepository.updateWarranty(itemWarranty.copy(endDate = row.warrantyEndDate))
+                } else if (itemWarranty.endDate != targetWarrantyEnd) {
+                    protectionRepository.updateWarranty(
+                        itemWarranty.copy(
+                            endDate = targetWarrantyEnd,
+                            serialNumber = row.serialNumber.ifBlank { itemWarranty.serialNumber },
+                            notes = row.notes.ifBlank { itemWarranty.notes },
+                        ),
+                    )
                 }
                 if (itemWarrantyDeadline == null) {
                     deadlineRepository.create(
                         purchaseId = purchaseId,
                         type = DeadlineType.WARRANTY,
-                        dueDate = row.warrantyEndDate,
+                        dueDate = targetWarrantyEnd,
                         startDate = current.purchaseDate,
                         purchaseItemId = targetItemId,
                     )
-                } else if (itemWarrantyDeadline.dueDate != row.warrantyEndDate) {
-                    deadlineRepository.update(itemWarrantyDeadline.copy(dueDate = row.warrantyEndDate))
+                } else if (itemWarrantyDeadline.dueDate != targetWarrantyEnd) {
+                    deadlineRepository.update(itemWarrantyDeadline.copy(dueDate = targetWarrantyEnd))
                 }
             }
         }
