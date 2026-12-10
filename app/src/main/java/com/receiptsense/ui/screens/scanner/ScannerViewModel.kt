@@ -30,11 +30,6 @@ class ScannerViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
-    companion object {
-        /** A longer receipt is read page by page; three pages hold every normal receipt. */
-        private const val MAX_OCR_PAGES = 3
-    }
-
     val targetPurchaseId: Long = savedStateHandle.get<Long>(Routes.ARG_PURCHASE_ID) ?: 0L
 
     data class UiState(
@@ -87,11 +82,14 @@ class ScannerViewModel @Inject constructor(
             } else {
                 0
             }
-            val stored = mutableListOf<StoredFile>()
+            // Keep each source URI paired with the exact private copy made from it. If one
+            // page cannot be copied, later pages must never fall back to the wrong stored file.
+            val storedPages = mutableListOf<Pair<Uri, StoredFile>>()
             uris.forEachIndexed { index, uri ->
-                fileStore.save(uri, startIndex + index)?.let { stored += it }
+                fileStore.save(uri, startIndex + index)?.let { storedPages += uri to it }
             }
-            if (stored.isEmpty()) {
+            val stored = storedPages.map { it.second }
+            if (storedPages.isEmpty()) {
                 _state.value = UiState(
                     attachToPurchaseId = targetPurchaseId,
                     targetPurchaseTitle = currentTitle,
@@ -101,12 +99,12 @@ class ScannerViewModel @Inject constructor(
             }
 
             if (targetPurchaseId > 0L) {
-                stored.forEachIndexed { index, file ->
+                storedPages.forEachIndexed { index, (_, file) ->
                     purchaseRepository.addDocument(
                         fileStore.toEntity(targetPurchaseId, startIndex + index, file),
                     )
                 }
-                val countLabel = if (stored.size == 1) "1 receipt page" else "${stored.size} receipt pages"
+                val countLabel = if (storedPages.size == 1) "1 receipt page" else "${storedPages.size} receipt pages"
                 purchaseRepository.recordActivity(
                     purchaseId = targetPurchaseId,
                     type = ActivityType.DOCUMENT_ADDED,
@@ -121,17 +119,15 @@ class ScannerViewModel @Inject constructor(
                 return@launch
             }
 
-            // Every page matters: on an itemised receipt the total is often on the last page.
-            // The picker's own file is read first, and the copy that is kept is read when that
-            // grant has expired, so a page is never silently lost.
+            // Every successfully saved page matters: totals and policy footers often appear
+            // after the item table. Do not silently truncate long receipts or mis-pair a page
+            // with another page's private copy when an earlier copy failed.
             val text = buildString {
-                uris.take(MAX_OCR_PAGES).forEachIndexed { index, uri ->
+                storedPages.forEach { (uri, file) ->
                     val page = ocrEngine.recognizeOrEmpty(uri).ifBlank {
-                        stored.getOrNull(index)?.let { file ->
-                            ocrEngine.recognizeOrEmpty(
-                                Uri.fromFile(fileStore.fileFor(file.relativePath)),
-                            )
-                        }.orEmpty()
+                        ocrEngine.recognizeOrEmpty(
+                            Uri.fromFile(fileStore.fileFor(file.relativePath)),
+                        )
                     }
                     if (page.isNotBlank()) {
                         if (isNotEmpty()) append('\n')
