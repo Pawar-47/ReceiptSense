@@ -935,13 +935,23 @@ class ReceiptParserTest {
     }
 
     @Test
+    fun `a product name containing total is not mistaken for the receipt total`() {
+        val parsed = ReceiptParser.parse(
+            "SHOP\\nTotal Wireless Headphones 20.00\\nTOTAL 20.00",
+            "USD",
+        )
+        assertEquals(listOf("Total Wireless Headphones"), parsed.items.map { it.name })
+        assertEquals(2000L, parsed.totalMinor)
+    }
+
+    @Test
     fun `item extraction does not silently stop after thirty products`() {
         val rows = (1..35).joinToString("\n") { index ->
-            "Product Model $index ${index}.00"
+            "Device Model $index ${index}.00"
         }
         val parsed = ReceiptParser.parse("SHOP\n$rows\nTOTAL 630.00", "USD")
         assertEquals(35, parsed.items.size)
-        assertEquals("Product Model 35", parsed.items.last().name)
+        assertEquals("Device Model 35", parsed.items.last().name)
     }
 
 }
