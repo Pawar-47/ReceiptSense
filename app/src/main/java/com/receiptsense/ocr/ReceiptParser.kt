@@ -820,14 +820,11 @@ object ReceiptParser {
     // --- summaries ---------------------------------------------------------------
 
     private fun summaryRank(line: String): Int {
-        // A product name can legitimately contain a financial word (for example,
-        // "Total Wireless Headphones"). Only treat the line as a summary when the
-        // amount-bearing text has no product name; a bare "TOTAL 216.00" remains a summary.
-        if (moneyOn(line).isNotEmpty()) {
-            val candidateName = itemName(line)
-            if (candidateName.count(Char::isLetter) >= 2 && !isLabelName(candidateName)) return 0
-        }
         val lower = line.lowercase(Locale.ROOT)
+        // "Total Wireless Headphones 20.00" is a product row, not a receipt total.
+        // Keep this check lexical and non-recursive: moneyOn() itself consults summaryRank().
+        if (Regex("""^\\s*(?:grand\\s+)?total\\s+(?!amount\\b|due\\b|price\\b|items?\\b|quantity\\b|tax\\b|discount\\b|payment\\b|savings?\\b|charges?\\b)[a-z][a-z0-9-]*(?:\\s+[a-z][a-z0-9-]*)+\\s+""")
+                .containsMatchIn(lower)) return 0
         if (subtotalWords.any { lower.contains(it) }) return 1
         if (grandTotalWords.any { lower.contains(it) }) return 3
         if (containsAnyWord(lower, totalWordsExact)) return 2
