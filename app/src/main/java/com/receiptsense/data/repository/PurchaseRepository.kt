@@ -218,6 +218,16 @@ class PurchaseRepository @Inject constructor(
 
         val keptIds = draft.items.mapNotNull { item -> item.id.takeIf { it > 0L } }
         if (!draft.isNew) {
+            val removedItemIds = purchaseDao.getItemsFor(purchaseId)
+                .map { it.id }
+                .filterNot { it in keptIds }
+            if (removedItemIds.isNotEmpty()) {
+                // These tables intentionally reference purchaseItemId without a Room FK.
+                // Remove stale protection dates/coverage and preserve claims as purchase-level.
+                purchaseDao.deleteDeadlinesForItems(removedItemIds)
+                purchaseDao.deleteWarrantiesForItems(removedItemIds)
+                purchaseDao.detachClaimsFromItems(removedItemIds)
+            }
             if (keptIds.isEmpty()) {
                 purchaseDao.deleteItemsFor(purchaseId)
             } else {
