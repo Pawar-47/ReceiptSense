@@ -217,10 +217,15 @@ class PurchaseRepository @Inject constructor(
         }
 
         val keptIds = draft.items.mapNotNull { item -> item.id.takeIf { it > 0L } }
+        require(keptIds.size == keptIds.distinct().size) {
+            "A product was submitted more than once."
+        }
         if (!draft.isNew) {
-            val removedItemIds = purchaseDao.getItemsFor(purchaseId)
-                .map { it.id }
-                .filterNot { it in keptIds }
+            val existingItemIds = purchaseDao.getItemsFor(purchaseId).map { it.id }.toSet()
+            require(keptIds.all { it in existingItemIds }) {
+                "A product no longer belongs to this purchase. Reload and try again."
+            }
+            val removedItemIds = existingItemIds.filterNot { it in keptIds }
             if (removedItemIds.isNotEmpty()) {
                 // These tables intentionally reference purchaseItemId without a Room FK.
                 // Remove stale protection dates/coverage and preserve claims as purchase-level.

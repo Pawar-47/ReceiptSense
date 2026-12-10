@@ -98,8 +98,8 @@ class BillingManager @Inject constructor(
                 scope.launch {
                     val details = runCatching { queryAllProducts() }.getOrDefault(emptyList())
                     cachedDetails = details
-                    val entitled = settingsRepository.current().proEntitled ||
-                        runCatching { restoreEntitlement() }.getOrDefault(false)
+                    val restoredEntitlement = runCatching { restoreEntitlement() }.getOrNull()
+                    val entitled = restoredEntitlement ?: settingsRepository.current().proEntitled
                     _state.value = if (details.isEmpty()) {
                         BillingState.Unavailable(
                             "Pro is not open yet. Everything you have saved keeps working.",
@@ -142,9 +142,9 @@ class BillingManager @Inject constructor(
         runCatching {
             connect {
                 scope.launch {
-                    val entitled = runCatching { restoreEntitlement() }.getOrDefault(false)
+                    val entitled = runCatching { restoreEntitlement() }.getOrNull()
                     val current = _state.value
-                    if (current is BillingState.Ready) {
+                    if (entitled != null && current is BillingState.Ready) {
                         _state.value = current.copy(entitled = entitled)
                     }
                 }
@@ -206,17 +206,16 @@ class BillingManager @Inject constructor(
         }
     }
 
-    private suspend fun restoreEntitlement(): Boolean {
+    /** Null means Play could not authoritatively answer; retain the last known entitlement. */
+    private suspend fun restoreEntitlement(): Boolean? {
         val purchased = queryPurchases(BillingClient.ProductType.SUBS) +
             queryPurchases(BillingClient.ProductType.INAPP)
         val entitled = purchased.any { purchase ->
             purchase.purchaseState == Purchase.PurchaseState.PURCHASED &&
                 purchase.products.any { it in ProProducts.all }
         }
-        if (entitled) {
-            settingsRepository.setPro(true)
-            purchased.filter { !it.isAcknowledged }.forEach { acknowledge(it) }
-        }
+        settingsRepository.setPro(entitled)
+        if (entitled) purchased.filter { !it.isAcknowledged }.forEach { acknowledge(it) }
         return entitled
     }
 
@@ -227,7 +226,9 @@ class BillingManager @Inject constructor(
                 if (result.responseCode == BillingClient.BillingResponseCode.OK) {
                     continuation.resume(purchases)
                 } else {
-                    continuation.resume(emptyList())
+                    continuation.resumeWith(Result.failure(IllegalStateException(
+                        "Google Play purchase query failed (${result.responseCode}).",
+                    )))
                 }
             }
         }

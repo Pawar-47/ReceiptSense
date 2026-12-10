@@ -56,7 +56,7 @@ class ReminderEngine @Inject constructor(
                 ReminderEntity(
                     deadlineId = deadlineId,
                     triggerAt = triggerAt,
-                    offsetDays = ReminderPolicy.defaultOffsets.firstOrNull { offset ->
+                    offsetDays = settings.reminderOffsets.firstOrNull { offset ->
                         ReminderPolicy.triggerAt(
                             deadline.dueDate,
                             offset,
@@ -86,6 +86,7 @@ class ReminderEngine @Inject constructor(
     /** One extra reminder on a later day, without touching the deadline's normal schedule. */
     suspend fun snooze(deadlineId: Long, days: Long) {
         val deadline = deadlineDao.getById(deadlineId) ?: return
+        if (deadline.status != DeadlineStatus.ACTIVE || days <= 0L) return
         val settings = settingsRepository.current()
         // Reminders are off: an alarm would fire only to be dropped, so none is placed.
         if (!settings.notificationsEnabled) return
@@ -116,9 +117,7 @@ class ReminderEngine @Inject constructor(
 
     /** Reconciles every active deadline. Used at boot, after updates and by the daily worker. */
     suspend fun syncAll() {
-        deadlineDao.getAll().forEach { deadline ->
-            if (deadline.status == DeadlineStatus.ACTIVE) sync(deadline.id)
-        }
+        deadlineDao.getAll().forEach { deadline -> sync(deadline.id) }
     }
 
     /** Drops reminders whose moment has long passed so the list does not grow forever. */
